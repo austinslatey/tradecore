@@ -178,7 +178,7 @@ def load_universe(path: str | Path) -> UniverseConfig:
     return UniverseConfig(benchmark=benchmark, symbols=symbols)
 
 
-def load_config(path: Optional[str | Path] = None) -> EngineConfig:
+def load_config(path: Optional[str | Path] = None, universe_file: Optional[str | Path] = None) -> EngineConfig:
     load_dotenv()
     root = project_root()
     cfg_path = Path(path or os.getenv("TRADECORE_CONFIG", "config/default.yaml"))
@@ -186,6 +186,8 @@ def load_config(path: Optional[str | Path] = None) -> EngineConfig:
         cfg_path = (root / cfg_path).resolve()
     raw = _read_yaml(cfg_path) if cfg_path.exists() else {}
     cfg = EngineConfig.model_validate(raw)
+    if universe_file:
+        cfg.universe_file = str(universe_file)
 
     universe_path = Path(cfg.universe_file)
     if not universe_path.is_absolute():

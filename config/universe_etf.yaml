@@ -1,0 +1,22 @@
+# Long-lived, liquid ETFs only. This universe avoids single-stock survivorship
+# bias from today's mega-cap winners. Every name below was listed and liquid
+# well before the 2018 research start date.
+benchmark: SPY
+symbols:
+  - SPY   # S&P 500
+  - QQQ   # Nasdaq-100
+  - IWM   # Russell 2000
+  - DIA   # Dow Jones Industrial Average
+  - XLK   # Technology
+  - XLF   # Financials
+  - XLE   # Energy
+  - XLV   # Health care
+  - XLI   # Industrials
+  - XLP   # Consumer staples
+  - XLU   # Utilities
+  - XLY   # Consumer discretionary
+  - TLT   # Long Treasuries
+  - IEF   # Intermediate Treasuries
+  - GLD   # Gold
+  - EFA   # Developed markets ex-US
+  - EEM   # Emerging markets

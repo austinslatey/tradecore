@@ -12,6 +12,25 @@ def test_default_universe_has_requested_names():
     assert uni.benchmark == "SPY"
 
 
+def test_etf_universe_is_survivorship_light():
+    uni = load_universe(project_root() / "config" / "universe_etf.yaml")
+    expected = {
+        "SPY", "QQQ", "IWM", "DIA", "XLK", "XLF", "XLE", "XLV", "XLI", "XLP",
+        "XLU", "XLY", "TLT", "IEF", "GLD", "EFA", "EEM",
+    }
+    assert expected == set(uni.symbols)
+    assert uni.benchmark == "SPY"
+    # Single stocks from the default book must not leak into the ETF universe.
+    assert {"NVDA", "AAPL", "MSFT", "META", "AMZN", "AMD", "SMH"}.isdisjoint(set(uni.symbols))
+
+
+def test_load_etf_universe_override():
+    cfg = load_config(project_root() / "config" / "default.yaml", universe_file="config/universe_etf.yaml")
+    assert cfg.universe is not None
+    assert "EFA" in cfg.universe.symbols
+    assert "NVDA" not in cfg.universe.symbols
+
+
 def test_load_default_config():
     cfg = load_config(project_root() / "config" / "default.yaml")
     assert cfg.universe is not None

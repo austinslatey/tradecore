@@ -59,8 +59,16 @@ def _print_metrics(title: str, metrics: dict) -> None:
                 print(f"{k:28s} {v}")
 
 
+def _universe_arg(value: str | None) -> str | None:
+    if value is None:
+        return None
+    if value.lower() in {"etf", "etfs", "universe_etf"}:
+        return "config/universe_etf.yaml"
+    return value
+
+
 def cmd_backtest(args: argparse.Namespace) -> int:
-    cfg = load_config(args.config)
+    cfg = load_config(args.config, universe_file=_universe_arg(getattr(args, "universe", None)))
     if args.start:
         cfg.start_date = args.start
     if args.end:
@@ -76,7 +84,7 @@ def cmd_backtest(args: argparse.Namespace) -> int:
 
 
 def cmd_stress(args: argparse.Namespace) -> int:
-    cfg = load_config(args.config)
+    cfg = load_config(args.config, universe_file=_universe_arg(getattr(args, "universe", None)))
     if args.start:
         cfg.start_date = args.start
     if args.end:
@@ -85,7 +93,8 @@ def cmd_stress(args: argparse.Namespace) -> int:
 
     print("Running baseline backtest...")
     baseline = BacktestEngine(cfg).run(bars)
-    save_backtest_run(baseline, cfg.dashboard.runs_dir, name="latest")
+    run_name = "latest" if args.report_stem == "latest_stress_test" else args.report_stem
+    save_backtest_run(baseline, cfg.dashboard.runs_dir, name=run_name)
     _print_metrics("Baseline full-sample (in-sample parameters)", baseline.metrics)
 
     print("\nRunning walk-forward validation...")
@@ -149,11 +158,11 @@ def cmd_stress(args: argparse.Namespace) -> int:
             for r in costs
         ],
     }
-    save_backtest_run(baseline, cfg.dashboard.runs_dir, name="latest", extras=extras)
-    path = save_stress_report(payload, cfg.dashboard.runs_dir, name="stress")
+    save_backtest_run(baseline, cfg.dashboard.runs_dir, name=run_name, extras=extras)
+    path = save_stress_report(payload, cfg.dashboard.runs_dir, name=f"stress_{run_name}")
     reports = resolve_path("reports")
     reports.mkdir(parents=True, exist_ok=True)
-    report_path = reports / "latest_stress_test.json"
+    report_path = reports / f"{args.report_stem}.json"
     report_path.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
     print(f"\nWrote stress artifacts to {path}")
     print(f"Wrote report to {report_path}")
@@ -161,7 +170,7 @@ def cmd_stress(args: argparse.Namespace) -> int:
 
 
 def cmd_paper(args: argparse.Namespace) -> int:
-    cfg = load_config(args.config)
+    cfg = load_config(args.config, universe_file=_universe_arg(args.universe))
     snapshot = run_paper_loop(cfg, dry_run=args.dry_run, once=not args.loop)
     print(json.dumps({k: snapshot[k] for k in ("timestamp", "broker", "paper", "dry_run", "regime", "halted")}, indent=2))
     print(f"Orders: {len(snapshot['orders'])}  Targets: {len(snapshot['targets'])}")
@@ -171,7 +180,7 @@ def cmd_paper(args: argparse.Namespace) -> int:
 def cmd_dashboard(args: argparse.Namespace) -> int:
     import uvicorn
 
-    cfg = load_config(args.config)
+    cfg = load_config(args.config, universe_file=_universe_arg(getattr(args, "universe", None)))
     host = args.host or cfg.dashboard.host
     port = args.port or cfg.dashboard.port
     print(f"Dashboard: http://{host}:{port}")
@@ -182,24 +191,35 @@ def cmd_dashboard(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="tradecore", description="TradeCore automated trading engine")
     p.add_argument("--config", default=None, help="Path to YAML config")
+    p.add_argument(
+        "--universe",
+        default=None,
+        help="Universe YAML path, or 'etf' for config/universe_etf.yaml",
+    )
     sub = p.add_subparsers(dest="command", required=True)
+
+    universe_help = "Universe YAML path, or 'etf' for config/universe_etf.yaml"
 
     b = sub.add_parser("backtest", help="Run a no-lookahead historical backtest")
     b.add_argument("--start", default=None)
     b.add_argument("--end", default=None)
     b.add_argument("--slippage-bps", type=float, default=None)
     b.add_argument("--name", default="latest")
+    b.add_argument("--universe", default=None, help=universe_help)
     b.set_defaults(func=cmd_backtest)
 
     s = sub.add_parser("stress-test", help="Walk-forward, cost, sensitivity, and Monte Carlo tests")
     s.add_argument("--start", default=None)
     s.add_argument("--end", default=None)
     s.add_argument("--skip-sweep", action="store_true")
+    s.add_argument("--universe", default=None, help=universe_help)
+    s.add_argument("--report-stem", default="latest_stress_test", help="Report filename stem under reports/")
     s.set_defaults(func=cmd_stress)
 
     pr = sub.add_parser("paper-run", help="Run one paper/dry-run rebalance cycle")
     pr.add_argument("--dry-run", action="store_true", help="Force SimulatedBroker even if Alpaca keys exist")
     pr.add_argument("--loop", action="store_true", help="Keep polling (default is a single cycle)")
+    pr.add_argument("--universe", default=None, help=universe_help)
     pr.set_defaults(func=cmd_paper)
 
     d = sub.add_parser("dashboard", help="Serve the local results dashboard")
