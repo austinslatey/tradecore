@@ -13,11 +13,11 @@ from tradecore.config import EngineConfig
 
 
 PARAM_GRID = [
-    {"atr_stop_mult": 2.0, "breakout_lookback": 20, "risk_per_trade": 0.015},
     {"atr_stop_mult": 2.5, "breakout_lookback": 20, "risk_per_trade": 0.015},
     {"atr_stop_mult": 3.0, "breakout_lookback": 20, "risk_per_trade": 0.015},
-    {"atr_stop_mult": 2.5, "breakout_lookback": 15, "risk_per_trade": 0.010},
-    {"atr_stop_mult": 2.5, "breakout_lookback": 30, "risk_per_trade": 0.020},
+    {"atr_stop_mult": 3.5, "breakout_lookback": 20, "risk_per_trade": 0.015},
+    {"atr_stop_mult": 3.0, "breakout_lookback": 15, "risk_per_trade": 0.010},
+    {"atr_stop_mult": 3.0, "breakout_lookback": 30, "risk_per_trade": 0.020},
 ]
 
 
@@ -25,7 +25,10 @@ def _apply_params(cfg: EngineConfig, params: dict[str, Any]) -> EngineConfig:
     out = deepcopy(cfg)
     if "atr_stop_mult" in params:
         out.risk.atr_stop_mult = float(params["atr_stop_mult"])
-        out.risk.trail_atr_mult = float(params["atr_stop_mult"])
+        # Keep the trail at least as wide as the initial stop, and preserve the
+        # configured extra trail width so winners are not clipped by the grid.
+        extra = max(out.risk.trail_atr_mult - out.risk.atr_stop_mult, 0.5)
+        out.risk.trail_atr_mult = float(params["atr_stop_mult"]) + extra
     if "risk_per_trade" in params:
         out.risk.risk_per_trade = float(params["risk_per_trade"])
     if "breakout_lookback" in params:

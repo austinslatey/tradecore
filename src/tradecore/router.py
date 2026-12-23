@@ -18,7 +18,7 @@ class SignalRouter:
         self,
         config: Optional[RouterConfig] = None,
         atr_lookback: int = 14,
-        atr_stop_mult: float = 2.5,
+        atr_stop_mult: float = 3.0,
         benchmark: str = "SPY",
     ):
         self.config = config or RouterConfig()

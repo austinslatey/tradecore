@@ -61,8 +61,9 @@ class RouterConfig(BaseModel):
 class RiskConfig(BaseModel):
     risk_per_trade: float = 0.015
     atr_lookback: int = 14
-    atr_stop_mult: float = 2.5
-    trail_atr_mult: float = 2.5
+    atr_stop_mult: float = 3.0
+    trail_atr_mult: float = 3.5
+    core_max_position_pct: float = 0.35
     max_positions: int = 6
     max_position_pct: float = 0.20
     max_gross_exposure: float = 1.00
@@ -93,7 +94,7 @@ class WalkForwardConfig(BaseModel):
 
 
 class SensitivityConfig(BaseModel):
-    atr_stop_mult: list[float] = Field(default_factory=lambda: [2.0, 2.5, 3.0])
+    atr_stop_mult: list[float] = Field(default_factory=lambda: [2.5, 3.0, 3.5])
     risk_per_trade: list[float] = Field(default_factory=lambda: [0.01, 0.015, 0.02])
     breakout_lookback: list[int] = Field(default_factory=lambda: [15, 20, 30])
     slippage_bps: list[float] = Field(default_factory=lambda: [0.0, 5.0, 10.0, 20.0])
