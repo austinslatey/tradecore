@@ -42,14 +42,19 @@ router:
   min_hold_bars: 5            # ignore soft exits before this many sessions
   rebalance_band: 0.25        # skip share-count tweaks smaller than 25% of target
   conflict: highest_score     # highest_score | skip
+  core_symbols: [SPY, QQQ]    # bull-regime index floor; unused satellite budget stays here
+  core_floor_risk_on: 0.40
+  core_floor_choppy: 0.25
+  core_trend_sma: 200
 
 risk:
   risk_per_trade: 0.015       # 1.5% of equity at the ATR stop
   atr_lookback: 14
   atr_stop_mult: 3.0
   trail_atr_mult: 3.5
-  max_positions: 6
+  max_positions: 8
   max_position_pct: 0.20
+  core_max_position_pct: 0.35
   max_gross_exposure: 1.00
   daily_loss_halt: 0.03       # halt new entries after 3% daily loss
   max_drawdown_halt: 0.15     # halt new entries after 15% peak-to-trough DD

@@ -180,8 +180,12 @@ class RiskEngine:
             risk_dollars = equity * cfg.risk_per_trade
             qty_risk = risk_dollars / stop_dist
             qty_weight = (equity * tgt.target_weight) / px
-            qty_cap = (equity * cfg.max_position_pct) / px
-            qty = min(qty_risk, qty_weight, qty_cap)
+            is_core = bool(tgt.metadata.get("core") or tgt.metadata.get("size_mode") == "weight" or tgt.reason == "core_trend_floor")
+            cap_pct = cfg.core_max_position_pct if is_core else cfg.max_position_pct
+            qty_cap = (equity * cap_pct) / px
+            # Core index sleeves are allocation floors, so they size to the
+            # target weight. Satellite names still use the ATR risk budget.
+            qty = min(qty_weight, qty_cap) if is_core else min(qty_risk, qty_weight, qty_cap)
             if not cfg.allow_shorts:
                 qty = max(qty, 0.0)
             if qty <= 0:

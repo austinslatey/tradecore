@@ -8,7 +8,7 @@ from typing import Optional
 import pandas as pd
 
 from tradecore.config import EngineConfig, RouterConfig
-from tradecore.indicators import atr
+from tradecore.indicators import atr, sma
 from tradecore.signals.base import SignalModule
 from tradecore.types import RegimeSnapshot, RegimeState, Signal, TargetPosition
 
@@ -61,8 +61,6 @@ class SignalRouter:
 
         ranked.sort(key=lambda x: x[1], reverse=True)
         rank_of = {sym: i for i, (sym, _, _) in enumerate(ranked)}
-        # Holdable names that lost entry eligibility still receive a rank after
-        # the eligible list so incumbents can decay out instead of flipping daily.
         hold_rank = list(ranked)
         for sym, sig in sorted(holdable.items(), key=lambda kv: kv[1].score, reverse=True):
             if sym not in rank_of:
@@ -93,67 +91,155 @@ class SignalRouter:
         selected = selected[: cfg.max_candidates]
 
         scale = 1.0 if regime is None else float(regime.exposure_scale)
-        if not selected or scale <= 0:
+        if scale <= 0:
             return []
 
-        # Equal-weight among selected names, then apply regime scale. Risk
-        # engine later converts these targets into ATR-sized share counts and
-        # enforces hard caps.
-        raw_weight = scale / len(selected)
+        core = self._eligible_core(bars, asof, regime)
+        floor = self._core_floor(regime, scale) if core else 0.0
+        satellite_budget = max(scale - floor, 0.0)
+
         targets: list[TargetPosition] = []
-        for sym, score, sig in selected:
-            df = bars[sym].loc[bars[sym].index <= pd.Timestamp(asof)]
-            if len(df) < self.atr_lookback + 1:
-                continue
-            atr_val = float(atr(df["high"], df["low"], df["close"], self.atr_lookback).iloc[-1])
-            last_close = float(df["close"].iloc[-1])
-            stop = last_close - self.atr_stop_mult * atr_val if atr_val > 0 else None
-            targets.append(
-                TargetPosition(
-                    symbol=sym,
-                    target_weight=float(raw_weight),
-                    score=float(score),
-                    atr=atr_val,
-                    stop_price=stop,
-                    reason="momentum_rank",
-                    metadata={
-                        "module": sig.module,
-                        "regime": None if regime is None else regime.state.value,
-                        "held": sym in current_holdings,
-                        **sig.metadata,
-                    },
+        satellite_names = [sym for sym, _, _ in selected if sym not in set(core)]
+        if satellite_names and satellite_budget > 0:
+            raw_weight = satellite_budget / len(satellite_names)
+            for sym, score, sig in selected:
+                if sym not in satellite_names:
+                    continue
+                target = self._make_target(
+                    sym,
+                    bars,
+                    asof,
+                    weight=raw_weight,
+                    score=score,
+                    reason=f"{sig.module}_rank",
+                    regime=regime,
+                    held=sym in current_holdings,
+                    extra=sig.metadata,
+                    size_mode="risk",
                 )
-            )
-        # Park unused risk-on / choppy exposure in the benchmark so the book
-        # does not sit in cash just because fewer than N names cleared the hurdle.
+                if target is not None:
+                    targets.append(target)
+
+        if core and floor > 0:
+            # If no satellite cleared the hurdle, deploy the full regime scale
+            # into the core sleeve instead of leaving the book in cash.
+            core_budget = scale if not targets else floor
+            core_weight = core_budget / len(core)
+            existing = {t.symbol: t for t in targets}
+            for sym in core:
+                if sym in existing:
+                    existing[sym].target_weight = max(existing[sym].target_weight, core_weight)
+                    existing[sym].reason = "core_trend_floor"
+                    existing[sym].metadata["size_mode"] = "weight"
+                    existing[sym].metadata["core"] = True
+                    continue
+                score = next((s for n, s, _ in selected if n == sym), 0.0)
+                target = self._make_target(
+                    sym,
+                    bars,
+                    asof,
+                    weight=core_weight,
+                    score=score,
+                    reason="core_trend_floor",
+                    regime=regime,
+                    held=sym in current_holdings,
+                    extra={"core": True},
+                    size_mode="weight",
+                )
+                if target is not None:
+                    targets.append(target)
+
+        # Renormalize only if rounding pushed the book through the regime scale.
         allocated = sum(t.target_weight for t in targets)
-        residual = scale - allocated
-        held_syms = {t.symbol for t in targets}
-        if residual > 0.05 and self.benchmark in bars and self.benchmark not in held_syms:
-            df = bars[self.benchmark].loc[bars[self.benchmark].index <= pd.Timestamp(asof)]
-            if len(df) >= self.atr_lookback + 1:
-                atr_val = float(atr(df["high"], df["low"], df["close"], self.atr_lookback).iloc[-1])
-                last_close = float(df["close"].iloc[-1])
-                stop = last_close - self.atr_stop_mult * atr_val if atr_val > 0 else None
-                targets.append(
-                    TargetPosition(
-                        symbol=self.benchmark,
-                        target_weight=float(residual),
-                        score=0.0,
-                        atr=atr_val,
-                        stop_price=stop,
-                        reason="benchmark_residual",
-                        metadata={"regime": None if regime is None else regime.state.value},
-                    )
-                )
+        if allocated > scale + 1e-9 and allocated > 0:
+            adj = scale / allocated
+            for t in targets:
+                t.target_weight *= adj
         return targets
+
+    def _core_floor(self, regime: Optional[RegimeSnapshot], scale: float) -> float:
+        cfg = self.config
+        if regime is None or regime.state == RegimeState.RISK_ON:
+            floor = cfg.core_floor_risk_on
+        elif regime.state == RegimeState.CHOPPY:
+            floor = cfg.core_floor_choppy
+        else:
+            floor = 0.0
+        return float(min(max(floor, 0.0), scale))
+
+    def _eligible_core(
+        self,
+        bars: dict[str, pd.DataFrame],
+        asof: datetime,
+        regime: Optional[RegimeSnapshot],
+    ) -> list[str]:
+        if regime is not None and regime.state == RegimeState.RISK_OFF:
+            return []
+        out: list[str] = []
+        for sym in self.config.core_symbols:
+            key = sym.upper()
+            df = bars.get(key)
+            if df is None:
+                continue
+            sliced = df.loc[df.index <= pd.Timestamp(asof)]
+            if len(sliced) < self.config.core_trend_sma:
+                continue
+            trend = sma(sliced["close"], self.config.core_trend_sma).iloc[-1]
+            if pd.notna(trend) and float(sliced["close"].iloc[-1]) > float(trend):
+                out.append(key)
+        return out
+
+    def _make_target(
+        self,
+        sym: str,
+        bars: dict[str, pd.DataFrame],
+        asof: datetime,
+        weight: float,
+        score: float,
+        reason: str,
+        regime: Optional[RegimeSnapshot],
+        held: bool,
+        extra: dict,
+        size_mode: str,
+    ) -> Optional[TargetPosition]:
+        df = bars[sym].loc[bars[sym].index <= pd.Timestamp(asof)]
+        if len(df) < self.atr_lookback + 1:
+            return None
+        atr_val = float(atr(df["high"], df["low"], df["close"], self.atr_lookback).iloc[-1])
+        last_close = float(df["close"].iloc[-1])
+        stop = last_close - self.atr_stop_mult * atr_val if atr_val > 0 else None
+        metadata = {
+            "module": extra.get("module", reason),
+            "regime": None if regime is None else regime.state.value,
+            "held": held,
+            "size_mode": size_mode,
+            **extra,
+        }
+        return TargetPosition(
+            symbol=sym,
+            target_weight=float(weight),
+            score=float(score),
+            atr=atr_val,
+            stop_price=stop,
+            reason=reason,
+            metadata=metadata,
+        )
 
     def _resolve(self, group: list[Signal]) -> Optional[Signal]:
         if not group:
             return None
         if self.config.conflict == "skip" and len({g.direction for g in group}) > 1:
             return None
-        return max(group, key=lambda s: (s.direction, s.score, s.confidence))
+        # Prefer a long from either sleeve so a momentum flat does not veto a
+        # mean-reversion entry on the same name.
+        longs = [g for g in group if g.direction > 0]
+        pool = longs or group
+        chosen = max(pool, key=lambda s: (s.direction, s.score, s.confidence))
+        # A long from either sleeve is enough to keep the name eligible. Preserve
+        # hold_ok if any module still wants to hold the position.
+        if any(g.metadata.get("hold_ok") for g in group):
+            chosen.metadata = {**chosen.metadata, "hold_ok": True}
+        return chosen
 
 
 def collect_signals(

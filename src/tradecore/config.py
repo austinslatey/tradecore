@@ -56,6 +56,10 @@ class RouterConfig(BaseModel):
     min_hold_bars: int = 5
     rebalance_band: float = 0.25
     conflict: str = "highest_score"
+    core_symbols: list[str] = Field(default_factory=lambda: ["SPY", "QQQ"])
+    core_floor_risk_on: float = 0.40
+    core_floor_choppy: float = 0.25
+    core_trend_sma: int = 200
 
 
 class RiskConfig(BaseModel):
@@ -64,7 +68,7 @@ class RiskConfig(BaseModel):
     atr_stop_mult: float = 3.0
     trail_atr_mult: float = 3.5
     core_max_position_pct: float = 0.35
-    max_positions: int = 6
+    max_positions: int = 8
     max_position_pct: float = 0.20
     max_gross_exposure: float = 1.00
     daily_loss_halt: float = 0.03

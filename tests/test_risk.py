@@ -28,6 +28,24 @@ def test_atr_position_sizing_respects_risk_budget():
     assert abs(sized[0].target_qty - 250.0) < 1e-6
 
 
+def test_core_floor_sizes_to_target_weight():
+    cfg = RiskConfig(risk_per_trade=0.01, atr_stop_mult=3.0, max_position_pct=0.20, core_max_position_pct=0.35)
+    engine = RiskEngine(cfg, initial_equity=100_000)
+    tgt = TargetPosition(
+        symbol="SPY",
+        target_weight=0.30,
+        score=0.0,
+        atr=2.0,
+        stop_price=90.0,
+        reason="core_trend_floor",
+        metadata={"core": True, "size_mode": "weight"},
+    )
+    sized = engine.size_targets([tgt], equity=100_000, prices={"SPY": 100.0})
+    assert len(sized) == 1
+    # Weight sizing wants 300 shares; core cap is 35%, so 350 is allowed and weight binds.
+    assert abs(sized[0].target_qty - 300.0) < 1e-6
+
+
 def test_hard_limits_cap_positions_and_gross():
     cfg = RiskConfig(max_positions=2, max_position_pct=0.20, max_gross_exposure=0.30, risk_per_trade=0.05, atr_stop_mult=1.0)
     engine = RiskEngine(cfg, initial_equity=100_000)
