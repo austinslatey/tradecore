@@ -40,6 +40,20 @@ def test_load_default_config():
     assert "regime" in cfg.signals.modules
 
 
+def test_v3_universe_includes_cash_proxy_and_defensive_sleeves():
+    uni = load_universe(project_root() / "config" / "universe_v3.yaml")
+    expected = {
+        "SPY", "QQQ", "IWM", "DIA", "XLK", "XLF", "XLE", "XLV", "XLI", "XLY",
+        "XLP", "XLU", "GLD", "EFA", "EEM", "SHY", "IEF", "TLT",
+    }
+    assert expected == set(uni.symbols)
+    cfg = load_config(project_root() / "config" / "v3.yaml")
+    assert cfg.strategy == "v3"
+    assert cfg.signals.modules == ["dual_momentum"]
+    assert cfg.risk.use_stops is False
+    assert "SHY" in cfg.universe.symbols
+
+
 def test_registry_builds_configured_modules(cfg):
     mods = build_modules(cfg)
     names = [m.name for m in mods]
