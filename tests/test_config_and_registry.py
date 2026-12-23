@@ -40,6 +40,20 @@ def test_load_default_config():
     assert "regime" in cfg.signals.modules
 
 
+def test_v4_universe_excludes_slow_defensive_sectors():
+    uni = load_universe(project_root() / "config" / "universe_v4.yaml")
+    expected = {
+        "SPY", "QQQ", "IWM", "XLK", "SMH", "XLF", "XLE", "XLY", "XLI", "XLV",
+        "GLD", "EFA", "EEM", "SHY", "IEF", "TLT",
+    }
+    assert expected == set(uni.symbols)
+    assert "XLP" not in uni.symbols
+    assert "XLU" not in uni.symbols
+    cfg = load_config(project_root() / "config" / "v4.yaml")
+    assert cfg.strategy == "v4"
+    assert "adaptive_momentum" in available_modules()
+
+
 def test_v3_universe_includes_cash_proxy_and_defensive_sleeves():
     uni = load_universe(project_root() / "config" / "universe_v3.yaml")
     expected = {
