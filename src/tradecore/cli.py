@@ -60,16 +60,32 @@ def _print_metrics(title: str, metrics: dict) -> None:
                 print(f"{k:28s} {v}")
 
 
+def _strategy_config(strategy: str | None, config: str | None) -> str | None:
+    if config:
+        return config
+    if strategy and strategy.lower() == "v3":
+        return "config/v3.yaml"
+    return config
+
+
 def _universe_arg(value: str | None) -> str | None:
+
     if value is None:
         return None
     if value.lower() in {"etf", "etfs", "universe_etf"}:
         return "config/universe_etf.yaml"
+    if value.lower() in {"v3", "universe_v3", "dual_momentum"}:
+        return "config/universe_v3.yaml"
     return value
 
 
 def cmd_backtest(args: argparse.Namespace) -> int:
-    cfg = load_config(args.config, universe_file=_universe_arg(getattr(args, "universe", None)))
+    cfg = load_config(
+        _strategy_config(getattr(args, "strategy", None), args.config),
+        universe_file=_universe_arg(getattr(args, "universe", None)),
+    )
+    if getattr(args, "strategy", None):
+        cfg.strategy = args.strategy.lower()
     if args.start:
         cfg.start_date = args.start
     if args.end:
@@ -85,7 +101,12 @@ def cmd_backtest(args: argparse.Namespace) -> int:
 
 
 def cmd_stress(args: argparse.Namespace) -> int:
-    cfg = load_config(args.config, universe_file=_universe_arg(getattr(args, "universe", None)))
+    cfg = load_config(
+        _strategy_config(getattr(args, "strategy", None), args.config),
+        universe_file=_universe_arg(getattr(args, "universe", None)),
+    )
+    if getattr(args, "strategy", None):
+        cfg.strategy = args.strategy.lower()
     if args.start:
         cfg.start_date = args.start
     if args.end:
@@ -175,7 +196,12 @@ def cmd_stress(args: argparse.Namespace) -> int:
 
 
 def cmd_paper(args: argparse.Namespace) -> int:
-    cfg = load_config(args.config, universe_file=_universe_arg(args.universe))
+    cfg = load_config(
+        _strategy_config(getattr(args, "strategy", None), args.config),
+        universe_file=_universe_arg(args.universe),
+    )
+    if getattr(args, "strategy", None):
+        cfg.strategy = args.strategy.lower()
     snapshot = run_paper_loop(cfg, dry_run=args.dry_run, once=not args.loop)
     print(json.dumps({k: snapshot[k] for k in ("timestamp", "broker", "paper", "dry_run", "regime", "halted")}, indent=2))
     print(f"Orders: {len(snapshot['orders'])}  Targets: {len(snapshot['targets'])}")
@@ -199,11 +225,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--universe",
         default=None,
-        help="Universe YAML path, or 'etf' for config/universe_etf.yaml",
+        help="Universe YAML path, or 'etf' / 'v3' for the built-in universes",
     )
+    p.add_argument("--strategy", default=None, choices=["v1", "v2", "v3"], help="Strategy preset. v3 loads config/v3.yaml")
     sub = p.add_subparsers(dest="command", required=True)
 
-    universe_help = "Universe YAML path, or 'etf' for config/universe_etf.yaml"
+    universe_help = "Universe YAML path, or 'etf' / 'v3' for the built-in universes"
 
     b = sub.add_parser("backtest", help="Run a no-lookahead historical backtest")
     b.add_argument("--start", default=None)
@@ -211,6 +238,7 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--slippage-bps", type=float, default=None)
     b.add_argument("--name", default="latest")
     b.add_argument("--universe", default=None, help=universe_help)
+    b.add_argument("--strategy", default=argparse.SUPPRESS, choices=["v1", "v2", "v3"])
     b.set_defaults(func=cmd_backtest)
 
     s = sub.add_parser("stress-test", help="Walk-forward, cost, sensitivity, and Monte Carlo tests")
@@ -220,12 +248,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--universe", default=None, help=universe_help)
     s.add_argument("--report-stem", default="latest_stress_test", help="Report filename stem under reports/")
     s.add_argument("--workers", type=int, default=None, help="Process workers for sweeps (default: all CPUs)")
+    s.add_argument("--strategy", default=argparse.SUPPRESS, choices=["v1", "v2", "v3"])
     s.set_defaults(func=cmd_stress)
 
     pr = sub.add_parser("paper-run", help="Run one paper/dry-run rebalance cycle")
     pr.add_argument("--dry-run", action="store_true", help="Force SimulatedBroker even if Alpaca keys exist")
     pr.add_argument("--loop", action="store_true", help="Keep polling (default is a single cycle)")
     pr.add_argument("--universe", default=None, help=universe_help)
+    pr.add_argument("--strategy", default=argparse.SUPPRESS, choices=["v1", "v2", "v3"])
     pr.set_defaults(func=cmd_paper)
 
     d = sub.add_parser("dashboard", help="Serve the local results dashboard")

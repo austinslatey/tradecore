@@ -281,7 +281,11 @@ def collect_signals(
     return signals, regime
 
 
-def build_router(cfg: EngineConfig) -> SignalRouter:
+def build_router(cfg: EngineConfig):
+    if str(cfg.strategy).lower() == "v3":
+        from tradecore.rotation import build_dual_momentum_router
+
+        return build_dual_momentum_router(cfg)
     bench = cfg.universe.benchmark if cfg.universe else "SPY"
     return SignalRouter(
         cfg.router,

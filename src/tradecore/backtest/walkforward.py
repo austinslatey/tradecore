@@ -35,7 +35,26 @@ def _apply_params(cfg: EngineConfig, params: dict[str, Any]) -> EngineConfig:
         out.signals.momentum.breakout_lookback = int(params["breakout_lookback"])
     if "slippage_bps" in params:
         out.costs.slippage_bps = float(params["slippage_bps"])
+    if "top_k" in params:
+        out.signals.dual_momentum.top_k = int(params["top_k"])
+        out.router.max_candidates = int(params["top_k"])
+    if "rebalance" in params:
+        out.signals.dual_momentum.rebalance = str(params["rebalance"])
     return out
+
+
+V3_PARAM_GRID = [
+    {"top_k": 3, "rebalance": "monthly"},
+    {"top_k": 4, "rebalance": "monthly"},
+    {"top_k": 3, "rebalance": "weekly"},
+    {"top_k": 4, "rebalance": "weekly"},
+]
+
+
+def param_grid_for(cfg: EngineConfig) -> list[dict[str, Any]]:
+    if str(cfg.strategy).lower() == "v3":
+        return V3_PARAM_GRID
+    return PARAM_GRID
 
 
 def _window_specs(cfg: EngineConfig, bars: dict[str, pd.DataFrame]) -> list[dict[str, Any]]:
@@ -72,7 +91,7 @@ def walk_forward(
 ) -> dict[str, Any]:
     wf = cfg.walk_forward
     bench = cfg.universe.benchmark if cfg.universe else "SPY"
-    grid = param_grid or PARAM_GRID
+    grid = param_grid or param_grid_for(cfg)
     n_workers = default_workers(workers if workers is not None else cfg.backtest.workers)
     specs = _window_specs(cfg, bars)
     if not specs:

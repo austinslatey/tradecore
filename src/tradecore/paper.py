@@ -21,6 +21,7 @@ from tradecore.data.yahoo import YahooDataProvider
 from tradecore.features import FeatureCache, attach_features
 from tradecore.risk import RiskEngine
 from tradecore.router import build_router, collect_signals
+from tradecore.signals.dual_momentum import latest_bar_is_rebalance
 from tradecore.signals.registry import build_modules
 from tradecore.types import OrderRequest, Side
 
@@ -65,20 +66,37 @@ def run_paper_once(cfg: EngineConfig, dry_run: bool = False) -> dict[str, Any]:
     held = {p.symbol: p.qty for p in positions}
     prices = {s: float(bars[s]["close"].iloc[-1]) for s in bars}
     risk.update_equity(asof, account.equity)
-    risk.update_trailing_stops(bars, asof, held, prices)
+    if cfg.risk.use_stops:
+        risk.update_trailing_stops(bars, asof, held, prices)
 
-    targets = router.route(signals, bars, asof, regime=regime, current_holdings=set(held))
-    sized = risk.size_targets(targets, account.equity, prices, current_positions=held)
+    v3 = str(cfg.strategy).lower() == "v3"
+    calendar = bars[cfg.universe.benchmark].index
+    hold_v3 = (
+        v3
+        and bool(held)
+        and not risk.state.halted
+        and not latest_bar_is_rebalance(calendar, cfg.signals.dual_momentum.rebalance)
+    )
+    if hold_v3:
+        sized = []
+        targets = []
+    elif v3 and risk.state.halted and hasattr(router, "defensive_target"):
+        targets = router.defensive_target(bars, asof)
+        sized = risk.size_targets(targets, account.equity, prices, current_positions=held)
+    else:
+        targets = router.route(signals, bars, asof, regime=regime, current_holdings=set(held))
+        sized = risk.size_targets(targets, account.equity, prices, current_positions=held)
 
     orders = []
     target_syms = {s.symbol for s in sized}
-    # Exits first.
-    for sym, qty in held.items():
-        if qty > 0 and sym not in target_syms:
-            order = broker.submit_order(
-                OrderRequest(symbol=sym, side=Side.SELL, qty=qty, decision_price=prices.get(sym), metadata={"reason": "paper_exit"})
-            )
-            orders.append(order)
+    # Exits first. A v3 hold day leaves the book unchanged until the next rebalance.
+    if not hold_v3:
+        for sym, qty in held.items():
+            if qty > 0 and sym not in target_syms:
+                order = broker.submit_order(
+                    OrderRequest(symbol=sym, side=Side.SELL, qty=qty, decision_price=prices.get(sym), metadata={"reason": "paper_exit"})
+                )
+                orders.append(order)
     # Entries / adds.
     refreshed = {p.symbol: p.qty for p in broker.get_positions()}
     for tgt in sized:

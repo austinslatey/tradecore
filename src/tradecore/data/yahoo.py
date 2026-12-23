@@ -91,7 +91,15 @@ class YahooDataProvider(DataProvider):
 
         out: dict[str, pd.DataFrame] = {}
         if len(symbols) == 1:
-            out[symbols[0]] = raw.copy()
+            piece = raw.copy()
+            # Recent yfinance builds return a MultiIndex even for one ticker.
+            if isinstance(piece.columns, pd.MultiIndex):
+                level0 = [str(v) for v in piece.columns.get_level_values(0)]
+                if symbols[0] in level0 or symbols[0].upper() in {v.upper() for v in level0}:
+                    piece = piece[symbols[0]].copy()
+                else:
+                    piece.columns = piece.columns.get_level_values(-1)
+            out[symbols[0]] = piece
             return out
 
         # Multi-ticker frames are either MultiIndex columns (ticker, field) or

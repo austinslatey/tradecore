@@ -19,17 +19,24 @@ def parameter_sweep(
 ) -> list[dict[str, Any]]:
     jobs = []
     order = []
-    for atr_mult in cfg.sensitivity.atr_stop_mult:
-        for risk in cfg.sensitivity.risk_per_trade:
-            for brk in cfg.sensitivity.breakout_lookback:
-                params = {
-                    "atr_stop_mult": atr_mult,
-                    "risk_per_trade": risk,
-                    "breakout_lookback": brk,
-                }
-                trial = _apply_params(cfg, params)
-                jobs.append(make_job(trial, bars, job_id=len(jobs), params=params))
-                order.append(params)
+    if str(cfg.strategy).lower() == "v3":
+        combos = [{"top_k": k, "rebalance": freq} for k in cfg.sensitivity.top_k for freq in cfg.sensitivity.rebalance]
+    else:
+        combos = []
+        for atr_mult in cfg.sensitivity.atr_stop_mult:
+            for risk in cfg.sensitivity.risk_per_trade:
+                for brk in cfg.sensitivity.breakout_lookback:
+                    combos.append(
+                        {
+                            "atr_stop_mult": atr_mult,
+                            "risk_per_trade": risk,
+                            "breakout_lookback": brk,
+                        }
+                    )
+    for params in combos:
+        trial = _apply_params(cfg, params)
+        jobs.append(make_job(trial, bars, job_id=len(jobs), params=params))
+        order.append(params)
     n_workers = default_workers(workers if workers is not None else cfg.backtest.workers)
     results = {row["id"]: row for row in map_backtests(jobs, workers=n_workers)}
     return [{"params": order[i], "metrics": results[i]["metrics"]} for i in range(len(order))]

@@ -24,6 +24,7 @@ from tradecore.data.base import align_panel
 from tradecore.features import FeatureCache, attach_features
 from tradecore.risk import RiskEngine, SizedOrder
 from tradecore.router import SignalRouter, build_router, collect_signals
+from tradecore.signals.dual_momentum import is_rebalance_session
 from tradecore.signals.registry import build_modules
 from tradecore.types import OrderRequest, RegimeSnapshot, Side, Signal, TradeRecord
 
@@ -129,7 +130,8 @@ class BacktestEngine:
             equity = broker.equity()
             risk.update_equity(ts_dt, equity)
             held_qty = {p.symbol: p.qty for p in broker.get_positions()}
-            risk.update_trailing_stops(panel, ts_dt, held_qty, closes)
+            if cfg.risk.use_stops:
+                risk.update_trailing_stops(panel, ts_dt, held_qty, closes)
 
             equity_points.append((pd.Timestamp(ts), equity))
             pos_rows.append({"timestamp": pd.Timestamp(ts), **{s: held_qty.get(s, 0.0) for s in symbols}, "equity": equity, "cash": broker.cash})
@@ -137,6 +139,22 @@ class BacktestEngine:
             # 4) Signals on close t, orders queued for t+1 open. Skip the last
             # bar because there is no next open to fill against.
             if i == len(trade_index) - 1:
+                continue
+
+            if str(cfg.strategy).lower() == "v3":
+                pending, pending_exits = self._v3_decision(
+                    panel,
+                    trade_index,
+                    i,
+                    ts_dt,
+                    equity,
+                    closes,
+                    held_qty,
+                    risk,
+                    record_signals,
+                    signal_rows,
+                    regime_rows,
+                )
                 continue
 
             signals, regime = collect_signals(self.modules, panel, ts_dt)
@@ -229,6 +247,63 @@ class BacktestEngine:
             metrics=metrics,
             telemetry=telemetry.summary() | {"events": telemetry.to_records()},
         )
+
+    def _v3_decision(
+        self,
+        panel,
+        trade_index,
+        i: int,
+        ts_dt,
+        equity: float,
+        closes: dict[str, float],
+        held_qty: dict[str, float],
+        risk: RiskEngine,
+        record_signals: bool,
+        signal_rows: list,
+        regime_rows: list,
+    ) -> tuple[list[SizedOrder], set[str]]:
+        cfg = self.config
+        rebalance = is_rebalance_session(trade_index, i, cfg.signals.dual_momentum.rebalance)
+        halted = risk.state.halted
+        if not rebalance and not halted:
+            held = []
+            for sym, qty in sorted(held_qty.items()):
+                if qty <= 0:
+                    continue
+                px = closes[sym]
+                held.append(
+                    SizedOrder(
+                        symbol=sym,
+                        target_qty=float(qty),
+                        target_weight=(qty * px / equity) if equity else 0.0,
+                        stop_price=0.0,
+                        atr=0.0,
+                        reason="hold",
+                    )
+                )
+            return held, set()
+
+        signals, regime = collect_signals(self.modules, panel, ts_dt)
+        if record_signals:
+            for sig in signals:
+                signal_rows.append(_signal_row(sig, regime))
+            if regime is not None:
+                regime_rows.append(_regime_row(regime))
+
+        if halted and hasattr(self.router, "defensive_target"):
+            targets = self.router.defensive_target(panel, ts_dt)
+        else:
+            targets = self.router.route(
+                signals,
+                panel,
+                ts_dt,
+                regime=regime,
+                current_holdings=set(held_qty),
+            )
+        sized = risk.size_targets(targets, equity, closes, current_positions=held_qty)
+        target_syms = {s.symbol for s in sized}
+        exits = {sym for sym, qty in held_qty.items() if qty > 0 and sym not in target_syms}
+        return sized, exits
 
     def _rebalance(
         self,

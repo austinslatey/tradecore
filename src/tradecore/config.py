@@ -37,6 +37,20 @@ class MeanReversionConfig(BaseModel):
     pullback_lookback: int = 5
 
 
+class DualMomentumConfig(BaseModel):
+    horizons: list[int] = Field(default_factory=lambda: [63, 126, 252])
+    vol_lookback: int = 63
+    top_k: int = 4
+    rebalance: str = "monthly"
+    cash_proxy: str = "SHY"
+    risk_on: list[str] = Field(
+        default_factory=lambda: [
+            "SPY", "QQQ", "IWM", "DIA", "XLK", "XLF", "XLE", "XLV", "XLI", "XLY", "XLP", "XLU", "GLD", "EFA", "EEM",
+        ]
+    )
+    defensive: list[str] = Field(default_factory=lambda: ["IEF", "TLT", "GLD"])
+
+
 class RegimeConfig(BaseModel):
     benchmark: str = "SPY"
     sma_trend: int = 200
@@ -55,6 +69,7 @@ class SignalsConfig(BaseModel):
     momentum: MomentumConfig = Field(default_factory=MomentumConfig)
     mean_reversion: MeanReversionConfig = Field(default_factory=MeanReversionConfig)
     regime: RegimeConfig = Field(default_factory=RegimeConfig)
+    dual_momentum: DualMomentumConfig = Field(default_factory=DualMomentumConfig)
 
 
 class RouterConfig(BaseModel):
@@ -76,6 +91,7 @@ class RiskConfig(BaseModel):
     atr_lookback: int = 14
     atr_stop_mult: float = 3.0
     trail_atr_mult: float = 3.5
+    use_stops: bool = True
     core_max_position_pct: float = 0.35
     max_positions: int = 8
     max_position_pct: float = 0.20
@@ -112,6 +128,8 @@ class SensitivityConfig(BaseModel):
     risk_per_trade: list[float] = Field(default_factory=lambda: [0.01, 0.015, 0.02])
     breakout_lookback: list[int] = Field(default_factory=lambda: [15, 20, 30])
     slippage_bps: list[float] = Field(default_factory=lambda: [0.0, 5.0, 10.0, 20.0])
+    top_k: list[int] = Field(default_factory=lambda: [3, 4])
+    rebalance: list[str] = Field(default_factory=lambda: ["monthly", "weekly"])
 
 
 class MonteCarloConfig(BaseModel):
@@ -138,6 +156,7 @@ class UniverseConfig(BaseModel):
 
 class EngineConfig(BaseModel):
     universe_file: str = "config/universe.yaml"
+    strategy: str = "v2"
     timeframe: str = "1d"
     start_date: str = "2018-01-01"
     end_date: Optional[str] = None

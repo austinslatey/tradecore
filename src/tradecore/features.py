@@ -53,7 +53,7 @@ class FeatureCache:
             }
         )
         atr_windows = sorted({cfg.risk.atr_lookback, cfg.signals.regime.atr_lookback, 14})
-        vol_windows = sorted({cfg.signals.regime.vol_lookback, 20, 63})
+        vol_windows = sorted({cfg.signals.regime.vol_lookback, cfg.signals.dual_momentum.vol_lookback, 20, 63})
         for sym, df in bars.items():
             self.frames[sym] = self._compute(df, cfg, horizons, breakouts, sma_windows, atr_windows, vol_windows)
 

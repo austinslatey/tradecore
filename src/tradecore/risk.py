@@ -151,6 +151,8 @@ class RiskEngine:
         If the session opens through the stop, the fill is the open (gap risk).
         Otherwise the fill is the stop price.
         """
+        if not self.config.use_stops:
+            return {}
         hits: dict[str, float] = {}
         for sym, qty in positions.items():
             if qty <= 0:
@@ -184,25 +186,30 @@ class RiskEngine:
         sized: list[SizedOrder] = []
         for tgt in targets:
             px = prices.get(tgt.symbol)
-            if px is None or px <= 0 or tgt.atr <= 0:
+            if px is None or px <= 0:
                 continue
-            stop_dist = cfg.atr_stop_mult * tgt.atr
-            if stop_dist <= 0:
+            weight_sized = (not cfg.use_stops) or bool(
+                tgt.metadata.get("core") or tgt.metadata.get("size_mode") == "weight" or tgt.reason == "core_trend_floor"
+            )
+            if cfg.use_stops and tgt.atr <= 0 and not weight_sized:
+                continue
+            stop_dist = cfg.atr_stop_mult * tgt.atr if tgt.atr > 0 else 0.0
+            if cfg.use_stops and stop_dist <= 0 and not weight_sized:
                 continue
             risk_dollars = equity * cfg.risk_per_trade
-            qty_risk = risk_dollars / stop_dist
+            qty_risk = risk_dollars / stop_dist if stop_dist > 0 else 0.0
             qty_weight = (equity * tgt.target_weight) / px
-            is_core = bool(tgt.metadata.get("core") or tgt.metadata.get("size_mode") == "weight" or tgt.reason == "core_trend_floor")
+            is_core = weight_sized
             cap_pct = cfg.core_max_position_pct if is_core else cfg.max_position_pct
             qty_cap = (equity * cap_pct) / px
-            # Core index sleeves are allocation floors, so they size to the
-            # target weight. Satellite names still use the ATR risk budget.
+            # Weight-sized sleeves, including the v3 rotation book, allocate to
+            # the target weight. Satellite names still use the ATR risk budget.
             qty = min(qty_weight, qty_cap) if is_core else min(qty_risk, qty_weight, qty_cap)
             if not cfg.allow_shorts:
                 qty = max(qty, 0.0)
             if qty <= 0:
                 continue
-            stop = px - stop_dist
+            stop = (px - stop_dist) if cfg.use_stops and stop_dist > 0 else 0.0
             sized.append(
                 SizedOrder(
                     symbol=tgt.symbol,
@@ -228,8 +235,10 @@ class RiskEngine:
         # Kill-switch: keep existing names only if they remain in the target
         # set; block brand-new entries while halted.
         if self.state.halted:
-            held = {sym for sym, qty in current_positions.items() if qty != 0}
-            sized = [s for s in sized if s.symbol in held]
+            defensive = bool(targets) and all(t.reason == "drawdown_circuit_breaker" for t in targets)
+            if not defensive:
+                held = {sym for sym, qty in current_positions.items() if qty != 0}
+                sized = [s for s in sized if s.symbol in held]
 
         for s in sized:
             self.state.stops.setdefault(s.symbol, s.stop_price)
