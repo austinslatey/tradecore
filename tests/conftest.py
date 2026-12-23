@@ -51,6 +51,7 @@ def cfg() -> EngineConfig:
         benchmark="SPY",
         symbols=["SPY", "QQQ", "IWM", "TLT", "GLD", "XLK", "NVDA", "AAPL"],
     )
+    c.signals.modules = ["momentum", "mean_reversion", "regime"]
     c.backtest.warmup_bars = 220
     c.initial_cash = 100_000.0
     return c

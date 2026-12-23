@@ -29,6 +29,14 @@ class MomentumConfig(BaseModel):
     require_breakout_or_trend: bool = True
 
 
+class MeanReversionConfig(BaseModel):
+    rsi_period: int = 2
+    entry_rsi: float = 10.0
+    exit_rsi: float = 65.0
+    trend_sma: int = 100
+    pullback_lookback: int = 5
+
+
 class RegimeConfig(BaseModel):
     benchmark: str = "SPY"
     sma_trend: int = 200
@@ -43,8 +51,9 @@ class RegimeConfig(BaseModel):
 
 
 class SignalsConfig(BaseModel):
-    modules: list[str] = Field(default_factory=lambda: ["momentum", "regime"])
+    modules: list[str] = Field(default_factory=lambda: ["momentum", "mean_reversion", "regime"])
     momentum: MomentumConfig = Field(default_factory=MomentumConfig)
+    mean_reversion: MeanReversionConfig = Field(default_factory=MeanReversionConfig)
     regime: RegimeConfig = Field(default_factory=RegimeConfig)
 
 

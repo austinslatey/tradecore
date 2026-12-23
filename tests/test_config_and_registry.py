@@ -17,14 +17,16 @@ def test_load_default_config():
     assert cfg.universe is not None
     assert cfg.risk.risk_per_trade == 0.015
     assert "momentum" in cfg.signals.modules
+    assert "mean_reversion" in cfg.signals.modules
     assert "regime" in cfg.signals.modules
 
 
 def test_registry_builds_configured_modules(cfg):
     mods = build_modules(cfg)
     names = [m.name for m in mods]
-    assert names == ["momentum", "regime"]
+    assert names == ["momentum", "mean_reversion", "regime"]
     assert "momentum" in available_modules()
+    assert "mean_reversion" in available_modules()
 
 
 def test_registry_accepts_new_module(cfg):

@@ -57,6 +57,18 @@ def cross_section_rank(frame: pd.DataFrame) -> pd.DataFrame:
     return frame.rank(axis=1, pct=True, method="average")
 
 
+def rsi(close: pd.Series, window: int = 2) -> pd.Series:
+    delta = close.diff()
+    gain = delta.clip(lower=0.0)
+    loss = (-delta).clip(lower=0.0)
+    avg_gain = gain.ewm(alpha=1.0 / window, adjust=False, min_periods=window).mean()
+    avg_loss = loss.ewm(alpha=1.0 / window, adjust=False, min_periods=window).mean()
+    rs = avg_gain / avg_loss.replace(0.0, np.nan)
+    out = 100.0 - (100.0 / (1.0 + rs))
+    out = out.where(avg_loss != 0.0, 100.0)
+    return out
+
+
 def periods_per_year(timeframe: str) -> int:
     mapping = {"1d": 252, "1h": 252 * 7, "1wk": 52}
     if timeframe not in mapping:

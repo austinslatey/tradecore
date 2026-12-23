@@ -11,6 +11,7 @@ data:
 signals:
   modules:
     - momentum
+    - mean_reversion
     - regime
   momentum:
     horizons: [20, 60, 120]
@@ -22,6 +23,12 @@ signals:
     min_score: 0.15
     require_positive_abs_mom: true
     require_breakout_or_trend: true
+  mean_reversion:
+    rsi_period: 2
+    entry_rsi: 10.0
+    exit_rsi: 65.0
+    trend_sma: 100
+    pullback_lookback: 5
   regime:
     benchmark: SPY
     sma_trend: 200
