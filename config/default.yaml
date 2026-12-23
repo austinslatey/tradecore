@@ -77,6 +77,7 @@ costs:
 backtest:
   execution: next_open        # signals on bar t close, fills at t+1 open
   warmup_bars: 220
+  workers: 0                  # 0 = use all available CPUs for stress sweeps
 
 walk_forward:
   train_bars: 756             # ~3 years

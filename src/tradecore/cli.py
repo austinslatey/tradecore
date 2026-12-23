@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
@@ -90,6 +91,8 @@ def cmd_stress(args: argparse.Namespace) -> int:
     if args.end:
         cfg.end_date = args.end
     bars = _load_bars(cfg)
+    workers = args.workers if getattr(args, "workers", None) is not None else cfg.backtest.workers
+    started = time.perf_counter()
 
     print("Running baseline backtest...")
     baseline = BacktestEngine(cfg).run(bars)
@@ -98,11 +101,11 @@ def cmd_stress(args: argparse.Namespace) -> int:
     _print_metrics("Baseline full-sample (in-sample parameters)", baseline.metrics)
 
     print("\nRunning walk-forward validation...")
-    wf = walk_forward(cfg, bars)
+    wf = walk_forward(cfg, bars, workers=workers)
     _print_metrics("Walk-forward out-of-sample", wf["metrics"])
 
     print("\nRunning cost-sensitivity sweep...")
-    costs = cost_sensitivity(cfg, bars)
+    costs = cost_sensitivity(cfg, bars, workers=workers)
     for row in costs:
         m = row["metrics"]
         print(f"  slippage {row['slippage_bps']:5.1f} bps  CAGR={m['cagr']:.4f}  Sharpe={m['sharpe']:.4f}  MaxDD={m['max_drawdown']:.4f}")
@@ -110,7 +113,7 @@ def cmd_stress(args: argparse.Namespace) -> int:
     sweep = []
     if not args.skip_sweep:
         print("\nRunning parameter sensitivity sweep...")
-        sweep = parameter_sweep(cfg, bars)
+        sweep = parameter_sweep(cfg, bars, workers=workers)
         print(f"  evaluated {len(sweep)} parameter combinations")
 
     print("\nRunning Monte Carlo trade resampling...")
@@ -164,8 +167,10 @@ def cmd_stress(args: argparse.Namespace) -> int:
     reports.mkdir(parents=True, exist_ok=True)
     report_path = reports / f"{args.report_stem}.json"
     report_path.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
+    elapsed = time.perf_counter() - started
     print(f"\nWrote stress artifacts to {path}")
     print(f"Wrote report to {report_path}")
+    print(f"Stress test elapsed: {elapsed:.1f}s")
     return 0
 
 
@@ -214,6 +219,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--skip-sweep", action="store_true")
     s.add_argument("--universe", default=None, help=universe_help)
     s.add_argument("--report-stem", default="latest_stress_test", help="Report filename stem under reports/")
+    s.add_argument("--workers", type=int, default=None, help="Process workers for sweeps (default: all CPUs)")
     s.set_defaults(func=cmd_stress)
 
     pr = sub.add_parser("paper-run", help="Run one paper/dry-run rebalance cycle")

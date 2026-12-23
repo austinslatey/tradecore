@@ -21,6 +21,7 @@ from tradecore.brokers.simulated import SimulatedBroker
 from tradecore.brokers.telemetry import ExecutionTelemetry
 from tradecore.config import EngineConfig
 from tradecore.data.base import align_panel
+from tradecore.features import FeatureCache, attach_features
 from tradecore.risk import RiskEngine, SizedOrder
 from tradecore.router import SignalRouter, build_router, collect_signals
 from tradecore.signals.registry import build_modules
@@ -53,6 +54,7 @@ class BacktestEngine:
         start: Optional[str] = None,
         end: Optional[str] = None,
         record_signals: bool = True,
+        use_feature_cache: bool = True,
     ) -> BacktestResult:
         cfg = self.config
         panel = align_panel(bars)
@@ -75,6 +77,10 @@ class BacktestEngine:
         telemetry = ExecutionTelemetry()
         broker = SimulatedBroker(cash=cfg.initial_cash, costs=cfg.costs, telemetry=telemetry, bars=panel)
         risk = RiskEngine(cfg.risk, initial_equity=cfg.initial_cash)
+        # Precompute causal indicator matrices once for this universe and config.
+        if use_feature_cache:
+            cache = FeatureCache(panel, cfg)
+            attach_features(self.modules, self.router, risk, cache)
 
         pending: list[SizedOrder] = []
         pending_exits: set[str] = set()
@@ -147,7 +153,7 @@ class BacktestEngine:
             target_syms = {s.symbol for s in sized}
             regime_flat = regime is not None and (regime.state.value == "risk_off" or regime.exposure_scale <= 0)
             kept: list[SizedOrder] = list(sized)
-            for sym in holdings:
+            for sym in sorted(holdings):
                 if sym in target_syms:
                     continue
                 lot = open_lots.get(sym)
@@ -297,7 +303,7 @@ class BacktestEngine:
         reason: str,
     ) -> float:
         notional = 0.0
-        for sym in list(exits):
+        for sym in sorted(exits):
             order = broker.flatten(sym, decision_price=opens.get(sym))
             if order and order.filled_avg_price:
                 notional += abs(order.filled_qty * order.filled_avg_price)

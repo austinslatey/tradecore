@@ -33,17 +33,31 @@ class VolatilityRegimeModule(SignalModule):
         bench = cfg.benchmark.upper()
         if bench not in bars:
             return None
-        df = bars[bench].loc[bars[bench].index <= pd.Timestamp(asof)]
         needed = max(cfg.sma_trend, cfg.sma_fast, cfg.vol_lookback, cfg.atr_lookback) + 2
-        if len(df) < needed:
-            return None
-
-        close = df["close"]
-        last_close = float(close.iloc[-1])
-        sma_trend = float(sma(close, cfg.sma_trend).iloc[-1])
-        sma_fast = float(sma(close, cfg.sma_fast).iloc[-1])
-        vol = float(realized_vol(close, cfg.vol_lookback).iloc[-1])
-        atr_val = float(atr(df["high"], df["low"], close, cfg.atr_lookback).iloc[-1])
+        cache = getattr(self, "features", None)
+        if cache is not None:
+            if cache.history_len(bench, asof) < needed:
+                return None
+            row = cache.exact_row(bench, asof)
+            if row is None:
+                return None
+            last_close = float(row["close"])
+            sma_trend = float(row[f"sma_{cfg.sma_trend}"])
+            sma_fast = float(row[f"sma_{cfg.sma_fast}"])
+            vol = float(row[f"vol_{cfg.vol_lookback}"])
+            atr_val = float(row[f"atr_{cfg.atr_lookback}"])
+            ts = pd.Timestamp(row.name).to_pydatetime()
+        else:
+            df = bars[bench].loc[bars[bench].index <= pd.Timestamp(asof)]
+            if len(df) < needed:
+                return None
+            close = df["close"]
+            last_close = float(close.iloc[-1])
+            sma_trend = float(sma(close, cfg.sma_trend).iloc[-1])
+            sma_fast = float(sma(close, cfg.sma_fast).iloc[-1])
+            vol = float(realized_vol(close, cfg.vol_lookback).iloc[-1])
+            atr_val = float(atr(df["high"], df["low"], close, cfg.atr_lookback).iloc[-1])
+            ts = pd.Timestamp(df.index[-1]).to_pydatetime()
         atr_pct = atr_val / last_close if last_close else 0.0
 
         above_trend = last_close > sma_trend
@@ -61,7 +75,7 @@ class VolatilityRegimeModule(SignalModule):
             scale = cfg.risk_on_scale
 
         return RegimeSnapshot(
-            timestamp=pd.Timestamp(df.index[-1]).to_pydatetime(),
+            timestamp=ts,
             state=state,
             exposure_scale=float(scale),
             spy_close=last_close,

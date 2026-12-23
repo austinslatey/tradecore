@@ -13,6 +13,7 @@ from tradecore.types import RegimeSnapshot, Signal
 
 class SignalModule(ABC):
     name: str
+    features = None
 
     @abstractmethod
     def generate(

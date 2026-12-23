@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from typing import Any
+from typing import Any, Optional
 
 import pandas as pd
 
-from tradecore.backtest.engine import BacktestEngine, BacktestResult
 from tradecore.backtest.metrics import compute_metrics
+from tradecore.backtest.parallel import default_workers, make_job, map_backtests
 from tradecore.config import EngineConfig
 
 
@@ -38,16 +38,12 @@ def _apply_params(cfg: EngineConfig, params: dict[str, Any]) -> EngineConfig:
     return out
 
 
-def walk_forward(cfg: EngineConfig, bars: dict[str, pd.DataFrame]) -> dict[str, Any]:
+def _window_specs(cfg: EngineConfig, bars: dict[str, pd.DataFrame]) -> list[dict[str, Any]]:
     wf = cfg.walk_forward
-    # Use the benchmark calendar as the master clock.
     bench = cfg.universe.benchmark if cfg.universe else "SPY"
     calendar = bars[bench].index.sort_values()
     warmup = cfg.backtest.warmup_bars
     windows = []
-    oos_equity_parts: list[pd.Series] = []
-    oos_trades = []
-
     start_i = warmup
     while True:
         train_start = 0 if wf.expanding else start_i
@@ -55,56 +51,102 @@ def walk_forward(cfg: EngineConfig, bars: dict[str, pd.DataFrame]) -> dict[str, 
         test_end = train_end + wf.test_bars
         if test_end > len(calendar):
             break
-        train_slice_start = calendar[train_start]
-        train_slice_end = calendar[train_end - 1]
-        test_slice_start = calendar[train_end]
-        test_slice_end = calendar[min(test_end, len(calendar)) - 1]
-
-        best_params = PARAM_GRID[0]
-        best_score = float("-inf")
-        train_scores = []
-        for params in PARAM_GRID:
-            trial_cfg = _apply_params(cfg, params)
-            engine = BacktestEngine(trial_cfg)
-            # Include warmup history before the train window so indicators exist.
-            result = engine.run(
-                bars,
-                start=str(calendar[max(train_start, 0)].date()),
-                end=str(train_slice_end.date()),
-                record_signals=False,
-            )
-            score = float(result.metrics.get(wf.metric, result.metrics["sharpe"]))
-            train_scores.append({"params": params, "score": score, "metrics": result.metrics})
-            if score > best_score:
-                best_score = score
-                best_params = params
-
-        test_cfg = _apply_params(cfg, best_params)
-        test_engine = BacktestEngine(test_cfg)
-        oos = test_engine.run(
-            bars,
-            start=str(test_slice_start.date()),
-            end=str(test_slice_end.date()),
-            record_signals=False,
-        )
         windows.append(
             {
-                "train_start": str(pd.Timestamp(train_slice_start).date()),
-                "train_end": str(pd.Timestamp(train_slice_end).date()),
-                "test_start": str(pd.Timestamp(test_slice_start).date()),
-                "test_end": str(pd.Timestamp(test_slice_end).date()),
-                "best_params": best_params,
-                "train_score": best_score,
-                "train_grid": train_scores,
-                "oos_metrics": oos.metrics,
+                "train_start": calendar[train_start],
+                "train_end": calendar[train_end - 1],
+                "test_start": calendar[train_end],
+                "test_end": calendar[min(test_end, len(calendar)) - 1],
+                "train_start_i": train_start,
             }
         )
-        oos_equity_parts.append(oos.equity)
-        oos_trades.extend(oos.trades)
         start_i += wf.step_bars
+    return windows
 
-    if not oos_equity_parts:
+
+def walk_forward(
+    cfg: EngineConfig,
+    bars: dict[str, pd.DataFrame],
+    workers: Optional[int] = None,
+    param_grid: Optional[list[dict[str, Any]]] = None,
+) -> dict[str, Any]:
+    wf = cfg.walk_forward
+    bench = cfg.universe.benchmark if cfg.universe else "SPY"
+    grid = param_grid or PARAM_GRID
+    n_workers = default_workers(workers if workers is not None else cfg.backtest.workers)
+    specs = _window_specs(cfg, bars)
+    if not specs:
         raise ValueError("Walk-forward produced no windows; extend history or shrink train/test sizes")
+
+    train_jobs = []
+    for w_i, spec in enumerate(specs):
+        for p_i, params in enumerate(grid):
+            trial_cfg = _apply_params(cfg, params)
+            train_jobs.append(
+                make_job(
+                    trial_cfg,
+                    bars,
+                    job_id=(w_i, p_i),
+                    start=str(pd.Timestamp(spec["train_start"]).date()),
+                    end=str(pd.Timestamp(spec["train_end"]).date()),
+                    params=params,
+                    return_path=False,
+                )
+            )
+    train_results = map_backtests(train_jobs, workers=n_workers)
+    by_window: dict[int, list[dict[str, Any]]] = {i: [] for i in range(len(specs))}
+    for row in train_results:
+        w_i, _p_i = row["id"]
+        by_window[w_i].append(row)
+
+    test_jobs = []
+    chosen: list[dict[str, Any]] = []
+    for w_i, spec in enumerate(specs):
+        scored = []
+        best_params = grid[0]
+        best_score = float("-inf")
+        # Preserve grid order so ties keep the first listed parameter set.
+        ordered = sorted(by_window[w_i], key=lambda r: r["id"][1])
+        for row in ordered:
+            score = float(row["metrics"].get(wf.metric, row["metrics"]["sharpe"]))
+            scored.append({"params": row["params"], "score": score, "metrics": row["metrics"]})
+            if score > best_score:
+                best_score = score
+                best_params = row["params"]
+        chosen.append({"best_params": best_params, "best_score": best_score, "train_grid": scored})
+        test_cfg = _apply_params(cfg, best_params)
+        test_jobs.append(
+            make_job(
+                test_cfg,
+                bars,
+                job_id=w_i,
+                start=str(pd.Timestamp(spec["test_start"]).date()),
+                end=str(pd.Timestamp(spec["test_end"]).date()),
+                params=best_params,
+                return_path=True,
+            )
+        )
+    test_results = {row["id"]: row for row in map_backtests(test_jobs, workers=n_workers)}
+
+    windows = []
+    oos_equity_parts: list[pd.Series] = []
+    oos_trades = []
+    for w_i, spec in enumerate(specs):
+        oos = test_results[w_i]
+        windows.append(
+            {
+                "train_start": str(pd.Timestamp(spec["train_start"]).date()),
+                "train_end": str(pd.Timestamp(spec["train_end"]).date()),
+                "test_start": str(pd.Timestamp(spec["test_start"]).date()),
+                "test_end": str(pd.Timestamp(spec["test_end"]).date()),
+                "best_params": chosen[w_i]["best_params"],
+                "train_score": chosen[w_i]["best_score"],
+                "train_grid": chosen[w_i]["train_grid"],
+                "oos_metrics": oos["metrics"],
+            }
+        )
+        oos_equity_parts.append(oos["equity"])
+        oos_trades.extend(oos["trades"])
 
     # Stitch OOS equity by chaining window returns onto the initial cash.
     stitched = []

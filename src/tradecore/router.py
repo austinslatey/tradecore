@@ -25,6 +25,7 @@ class SignalRouter:
         self.atr_lookback = atr_lookback
         self.atr_stop_mult = atr_stop_mult
         self.benchmark = benchmark.upper()
+        self.features = None
 
     def route(
         self,
@@ -69,7 +70,7 @@ class SignalRouter:
 
         selected_syms: list[str] = []
         buffer_cut = cfg.max_candidates + cfg.hold_buffer
-        for sym in current_holdings:
+        for sym in sorted(current_holdings):
             sig = holdable.get(sym)
             if sig is None or sig.score < cfg.exit_score:
                 continue
@@ -181,11 +182,22 @@ class SignalRouter:
             df = bars.get(key)
             if df is None:
                 continue
-            sliced = df.loc[df.index <= pd.Timestamp(asof)]
-            if len(sliced) < self.config.core_trend_sma:
-                continue
-            trend = sma(sliced["close"], self.config.core_trend_sma).iloc[-1]
-            if pd.notna(trend) and float(sliced["close"].iloc[-1]) > float(trend):
+            cache = getattr(self, "features", None)
+            if cache is not None:
+                if cache.history_len(key, asof) < self.config.core_trend_sma:
+                    continue
+                row = cache.row(key, asof)
+                if row is None:
+                    continue
+                trend = row.get(f"sma_{self.config.core_trend_sma}")
+                last = float(row["close"])
+            else:
+                sliced = df.loc[df.index <= pd.Timestamp(asof)]
+                if len(sliced) < self.config.core_trend_sma:
+                    continue
+                trend = sma(sliced["close"], self.config.core_trend_sma).iloc[-1]
+                last = float(sliced["close"].iloc[-1])
+            if pd.notna(trend) and last > float(trend):
                 out.append(key)
         return out
 
@@ -202,11 +214,21 @@ class SignalRouter:
         extra: dict,
         size_mode: str,
     ) -> Optional[TargetPosition]:
-        df = bars[sym].loc[bars[sym].index <= pd.Timestamp(asof)]
-        if len(df) < self.atr_lookback + 1:
-            return None
-        atr_val = float(atr(df["high"], df["low"], df["close"], self.atr_lookback).iloc[-1])
-        last_close = float(df["close"].iloc[-1])
+        cache = getattr(self, "features", None)
+        if cache is not None:
+            if cache.history_len(sym, asof) < self.atr_lookback + 1:
+                return None
+            row = cache.row(sym, asof)
+            if row is None:
+                return None
+            atr_val = float(row.get(f"atr_{self.atr_lookback}", row.get("atr")))
+            last_close = float(row["close"])
+        else:
+            df = bars[sym].loc[bars[sym].index <= pd.Timestamp(asof)]
+            if len(df) < self.atr_lookback + 1:
+                return None
+            atr_val = float(atr(df["high"], df["low"], df["close"], self.atr_lookback).iloc[-1])
+            last_close = float(df["close"].iloc[-1])
         stop = last_close - self.atr_stop_mult * atr_val if atr_val > 0 else None
         metadata = {
             "module": extra.get("module", reason),

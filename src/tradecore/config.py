@@ -96,6 +96,7 @@ class CostsConfig(BaseModel):
 class BacktestConfig(BaseModel):
     execution: str = "next_open"
     warmup_bars: int = 220
+    workers: int = 0  # 0 = use all available CPUs
 
 
 class WalkForwardConfig(BaseModel):

@@ -35,6 +35,10 @@ class MeanReversionModule(SignalModule):
         regime: Optional[RegimeSnapshot] = None,
     ) -> list[Signal]:
         cfg = self.config
+        cache = getattr(self, "features", None)
+        if cache is not None:
+            return self._generate_cached(bars, asof, cache)
+
         signals: list[Signal] = []
         needed = max(cfg.trend_sma, cfg.rsi_period, cfg.pullback_lookback) + 2
 
@@ -52,36 +56,70 @@ class MeanReversionModule(SignalModule):
             pullback = close.pct_change(cfg.pullback_lookback).iloc[-1]
             if pd.isna(trend) or pd.isna(rsi_val) or pd.isna(pullback):
                 continue
-
-            uptrend = last > float(trend)
-            oversold = float(rsi_val) <= cfg.entry_rsi and float(pullback) < 0
-            recovered = float(rsi_val) >= cfg.exit_rsi
-            entry_ok = bool(uptrend and oversold)
-            hold_ok = bool(uptrend and not recovered and float(rsi_val) < cfg.exit_rsi)
-
-            # Higher score for deeper oversold readings that remain inside the uptrend.
-            depth = max(cfg.entry_rsi - float(rsi_val), 0.0) / max(cfg.entry_rsi, 1e-9)
-            score = float(0.55 + 0.40 * min(depth, 1.0)) if entry_ok else float(max(0.0, 0.45 - float(rsi_val) / 200.0))
-            direction = 1 if entry_ok else 0
-
             signals.append(
-                Signal(
-                    symbol=sym,
-                    module=self.name,
-                    timestamp=pd.Timestamp(df.index[-1]).to_pydatetime(),
-                    score=score,
-                    direction=direction,
-                    confidence=float(min(max(score, 0.0), 1.0)),
-                    metadata={
-                        "rsi": float(rsi_val),
-                        "trend_sma": float(trend),
-                        "pullback": float(pullback),
-                        "uptrend": uptrend,
-                        "oversold": oversold,
-                        "hold_ok": hold_ok,
-                        "entry_ok": entry_ok,
-                        "close": last,
-                    },
+                self._signal_from_values(
+                    sym,
+                    df.index[-1],
+                    last,
+                    float(trend),
+                    float(rsi_val),
+                    float(pullback),
                 )
             )
         return signals
+
+    def _generate_cached(self, bars: dict[str, pd.DataFrame], asof: datetime, cache) -> list[Signal]:
+        cfg = self.config
+        signals: list[Signal] = []
+        needed = max(cfg.trend_sma, cfg.rsi_period, cfg.pullback_lookback) + 2
+        for sym in bars:
+            if cache.history_len(sym, asof) < needed:
+                continue
+            row = cache.exact_row(sym, asof)
+            if row is None:
+                continue
+            last = float(row["close"])
+            trend = row.get(f"sma_{cfg.trend_sma}")
+            rsi_val = row.get("rsi")
+            pullback = row.get(f"mom_{cfg.pullback_lookback}")
+            if pd.isna(trend) or pd.isna(rsi_val) or pd.isna(pullback):
+                continue
+            signals.append(self._signal_from_values(sym, row.name, last, float(trend), float(rsi_val), float(pullback)))
+        return signals
+
+    def _signal_from_values(
+        self,
+        sym: str,
+        timestamp,
+        last: float,
+        trend: float,
+        rsi_val: float,
+        pullback: float,
+    ) -> Signal:
+        cfg = self.config
+        uptrend = last > trend
+        oversold = rsi_val <= cfg.entry_rsi and pullback < 0
+        recovered = rsi_val >= cfg.exit_rsi
+        entry_ok = bool(uptrend and oversold)
+        hold_ok = bool(uptrend and not recovered and rsi_val < cfg.exit_rsi)
+        depth = max(cfg.entry_rsi - rsi_val, 0.0) / max(cfg.entry_rsi, 1e-9)
+        score = float(0.55 + 0.40 * min(depth, 1.0)) if entry_ok else float(max(0.0, 0.45 - rsi_val / 200.0))
+        direction = 1 if entry_ok else 0
+        return Signal(
+            symbol=sym,
+            module=self.name,
+            timestamp=pd.Timestamp(timestamp).to_pydatetime(),
+            score=score,
+            direction=direction,
+            confidence=float(min(max(score, 0.0), 1.0)),
+            metadata={
+                "rsi": float(rsi_val),
+                "trend_sma": float(trend),
+                "pullback": float(pullback),
+                "uptrend": uptrend,
+                "oversold": oversold,
+                "hold_ok": hold_ok,
+                "entry_ok": entry_ok,
+                "close": last,
+            },
+        )

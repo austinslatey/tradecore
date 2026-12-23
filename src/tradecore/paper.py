@@ -18,6 +18,7 @@ from tradecore.brokers.simulated import SimulatedBroker
 from tradecore.brokers.telemetry import ExecutionTelemetry
 from tradecore.config import EngineConfig, resolve_path
 from tradecore.data.yahoo import YahooDataProvider
+from tradecore.features import FeatureCache, attach_features
 from tradecore.risk import RiskEngine
 from tradecore.router import build_router, collect_signals
 from tradecore.signals.registry import build_modules
@@ -56,6 +57,7 @@ def run_paper_once(cfg: EngineConfig, dry_run: bool = False) -> dict[str, Any]:
     router = build_router(cfg)
     account = broker.get_account()
     risk = RiskEngine(cfg.risk, initial_equity=account.equity)
+    attach_features(modules, router, risk, FeatureCache(bars, cfg))
 
     asof = max(df.index[-1] for df in bars.values()).to_pydatetime()
     signals, regime = collect_signals(modules, bars, asof)

@@ -41,6 +41,7 @@ class RiskEngine:
     def __init__(self, config: Optional[RiskConfig] = None, initial_equity: float = 100_000.0):
         self.config = config or RiskConfig()
         self.state = RiskState(peak_equity=initial_equity, day_start_equity=initial_equity)
+        self.features = None
 
     def reset(self, equity: float) -> None:
         self.state = RiskState(peak_equity=equity, day_start_equity=equity)
@@ -111,11 +112,22 @@ class RiskEngine:
         for sym, qty in positions.items():
             if qty == 0 or sym not in bars:
                 continue
-            df = bars[sym].loc[bars[sym].index <= pd.Timestamp(asof)]
-            if len(df) < cfg.atr_lookback + 1:
-                continue
-            atr_val = float(atr(df["high"], df["low"], df["close"], cfg.atr_lookback).iloc[-1])
-            px = float(prices.get(sym, df["close"].iloc[-1]))
+            cache = getattr(self, "features", None)
+            if cache is not None:
+                if cache.history_len(sym, asof) < cfg.atr_lookback + 1:
+                    continue
+                row = cache.row(sym, asof)
+                if row is None:
+                    continue
+                atr_val = float(row.get(f"atr_{cfg.atr_lookback}", row.get("atr")))
+                last_close = float(row["close"])
+            else:
+                df = bars[sym].loc[bars[sym].index <= pd.Timestamp(asof)]
+                if len(df) < cfg.atr_lookback + 1:
+                    continue
+                atr_val = float(atr(df["high"], df["low"], df["close"], cfg.atr_lookback).iloc[-1])
+                last_close = float(df["close"].iloc[-1])
+            px = float(prices.get(sym, last_close))
             hw = max(self.state.high_water.get(sym, px), px)
             self.state.high_water[sym] = hw
             trail = hw - cfg.trail_atr_mult * atr_val
