@@ -1,0 +1,94 @@
+universe_file: config/universe.yaml
+timeframe: 1d
+start_date: "2018-01-01"
+initial_cash: 100000.0
+
+data:
+  provider: yahoo          # yahoo | alpaca
+  cache_dir: data/cache
+  auto_adjust: true
+
+signals:
+  modules:
+    - momentum
+    - regime
+  momentum:
+    horizons: [20, 60, 120]
+    weights: [0.25, 0.45, 0.30]
+    breakout_lookback: 20
+    rs_lookback: 60
+    volume_lookback: 20
+    sma_fast: 50
+    min_score: 0.15
+    require_positive_abs_mom: true
+    require_breakout_or_trend: true
+  regime:
+    benchmark: SPY
+    sma_trend: 200
+    sma_fast: 50
+    vol_lookback: 20
+    vol_risk_off: 0.28          # annualized realized vol
+    vol_choppy: 0.20
+    atr_lookback: 14
+    risk_on_scale: 1.0
+    choppy_scale: 0.50
+    risk_off_scale: 0.0
+
+router:
+  max_candidates: 6
+  min_score: 0.15
+  exit_score: 0.05            # held names stay until score decays through this floor
+  hold_buffer: 3              # keep incumbents ranked within max_candidates + buffer
+  min_hold_bars: 5            # ignore soft exits before this many sessions
+  rebalance_band: 0.25        # skip share-count tweaks smaller than 25% of target
+  conflict: highest_score     # highest_score | skip
+
+risk:
+  risk_per_trade: 0.015       # 1.5% of equity at the ATR stop
+  atr_lookback: 14
+  atr_stop_mult: 2.5
+  trail_atr_mult: 2.5
+  max_positions: 6
+  max_position_pct: 0.20
+  max_gross_exposure: 1.00
+  daily_loss_halt: 0.03       # halt new entries after 3% daily loss
+  max_drawdown_halt: 0.15     # halt new entries after 15% peak-to-trough DD
+  drawdown_cooldown_bars: 21  # resume and rebase peak after this many halted sessions
+  allow_shorts: false
+
+costs:
+  slippage_bps: 5.0
+  commission_per_share: 0.0
+  commission_bps: 0.5
+  min_commission: 0.0
+
+backtest:
+  execution: next_open        # signals on bar t close, fills at t+1 open
+  warmup_bars: 220
+
+walk_forward:
+  train_bars: 756             # ~3 years
+  test_bars: 252              # ~1 year
+  step_bars: 252
+  expanding: false
+  metric: sharpe
+
+sensitivity:
+  atr_stop_mult: [2.0, 2.5, 3.0]
+  risk_per_trade: [0.01, 0.015, 0.02]
+  breakout_lookback: [15, 20, 30]
+  slippage_bps: [0.0, 5.0, 10.0, 20.0]
+
+monte_carlo:
+  n_sims: 1000
+  seed: 42
+
+paper:
+  broker: alpaca              # alpaca | simulated
+  poll_seconds: 60
+  once: true
+
+dashboard:
+  host: 127.0.0.1
+  port: 8000
+  runs_dir: runs

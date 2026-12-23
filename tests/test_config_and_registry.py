@@ -1,0 +1,40 @@
+from __future__ import annotations
+
+from tradecore.config import load_config, load_universe, project_root
+from tradecore.signals.registry import available_modules, build_modules, register_module
+from tradecore.signals.base import SignalModule
+
+
+def test_default_universe_has_requested_names():
+    uni = load_universe(project_root() / "config" / "universe.yaml")
+    expected = {"SPY", "QQQ", "IWM", "TLT", "GLD", "XLE", "XLF", "XLK", "SMH", "NVDA", "AAPL", "MSFT", "META", "AMZN", "AMD"}
+    assert expected.issubset(set(uni.symbols))
+    assert uni.benchmark == "SPY"
+
+
+def test_load_default_config():
+    cfg = load_config(project_root() / "config" / "default.yaml")
+    assert cfg.universe is not None
+    assert cfg.risk.risk_per_trade == 0.015
+    assert "momentum" in cfg.signals.modules
+    assert "regime" in cfg.signals.modules
+
+
+def test_registry_builds_configured_modules(cfg):
+    mods = build_modules(cfg)
+    names = [m.name for m in mods]
+    assert names == ["momentum", "regime"]
+    assert "momentum" in available_modules()
+
+
+def test_registry_accepts_new_module(cfg):
+    class Dummy(SignalModule):
+        name = "dummy"
+
+        def generate(self, bars, asof, regime=None):
+            return []
+
+    register_module("dummy", lambda _cfg: Dummy())
+    cfg.signals.modules = ["dummy"]
+    mods = build_modules(cfg)
+    assert mods[0].name == "dummy"

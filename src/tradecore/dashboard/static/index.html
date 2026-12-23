@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TradeCore Dashboard</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header>
+    <div>
+      <h1>TradeCore</h1>
+      <p class="sub">Local research dashboard · paper trading first · no live routing</p>
+    </div>
+    <div class="header-actions">
+      <label>
+        Run
+        <select id="run-select"></select>
+      </label>
+      <button id="refresh">Refresh</button>
+    </div>
+  </header>
+
+  <section class="metrics" id="metrics"></section>
+
+  <section class="grid">
+    <article class="card wide">
+      <h2>Equity vs SPY</h2>
+      <canvas id="equity-chart" height="120"></canvas>
+    </article>
+    <article class="card wide">
+      <h2>Drawdown</h2>
+      <canvas id="dd-chart" height="90"></canvas>
+    </article>
+    <article class="card">
+      <h2>Regime</h2>
+      <div id="regime"></div>
+    </article>
+    <article class="card">
+      <h2>Open positions</h2>
+      <div id="positions"></div>
+    </article>
+    <article class="card wide">
+      <h2>Active signals</h2>
+      <div id="signals" class="table-wrap"></div>
+    </article>
+    <article class="card wide">
+      <h2>Trade log</h2>
+      <div id="trades" class="table-wrap"></div>
+    </article>
+    <article class="card wide">
+      <h2>Execution telemetry</h2>
+      <div id="telemetry"></div>
+    </article>
+  </section>
+  <script src="/static/app.js"></script>
+</body>
+</html>

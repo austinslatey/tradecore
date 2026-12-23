@@ -1,0 +1,45 @@
+"""Signal module registry so additional strategies can be plugged in later."""
+
+from __future__ import annotations
+
+from typing import Callable
+
+from tradecore.config import EngineConfig
+from tradecore.signals.base import SignalModule
+from tradecore.signals.momentum import MomentumBreakoutModule
+from tradecore.signals.regime import VolatilityRegimeModule
+
+ModuleFactory = Callable[[EngineConfig], SignalModule]
+
+_REGISTRY: dict[str, ModuleFactory] = {}
+
+
+def register_module(name: str, factory: ModuleFactory) -> None:
+    _REGISTRY[name.lower()] = factory
+
+
+def _momentum_factory(cfg: EngineConfig) -> SignalModule:
+    bench = cfg.universe.benchmark if cfg.universe else "SPY"
+    return MomentumBreakoutModule(cfg.signals.momentum, benchmark=bench)
+
+
+def _regime_factory(cfg: EngineConfig) -> SignalModule:
+    return VolatilityRegimeModule(cfg.signals.regime)
+
+
+register_module("momentum", _momentum_factory)
+register_module("regime", _regime_factory)
+
+
+def available_modules() -> list[str]:
+    return sorted(_REGISTRY)
+
+
+def build_modules(cfg: EngineConfig) -> list[SignalModule]:
+    modules: list[SignalModule] = []
+    for name in cfg.signals.modules:
+        key = name.lower()
+        if key not in _REGISTRY:
+            raise KeyError(f"Unknown signal module '{name}'. Registered: {available_modules()}")
+        modules.append(_REGISTRY[key](cfg))
+    return modules

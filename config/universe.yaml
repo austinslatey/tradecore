@@ -1,0 +1,19 @@
+# Ultra-liquid US equities and ETFs spanning broad market, rates, gold, and sectors.
+# Override this file or pass --universe to change the tradable set.
+benchmark: SPY
+symbols:
+  - SPY   # S&P 500
+  - QQQ   # Nasdaq-100
+  - IWM   # Russell 2000
+  - TLT   # Long Treasuries
+  - GLD   # Gold
+  - XLE   # Energy
+  - XLF   # Financials
+  - XLK   # Technology
+  - SMH   # Semiconductors
+  - NVDA
+  - AAPL
+  - MSFT
+  - META
+  - AMZN
+  - AMD
