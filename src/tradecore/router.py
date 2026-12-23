@@ -7,7 +7,7 @@ from typing import Optional
 
 import pandas as pd
 
-from tradecore.config import EngineConfig, RouterConfig
+from tradecore.config import EngineConfig, RouterConfig, is_v4_strategy
 from tradecore.indicators import atr, sma
 from tradecore.signals.base import SignalModule
 from tradecore.types import RegimeSnapshot, RegimeState, Signal, TargetPosition
@@ -282,6 +282,10 @@ def collect_signals(
 
 
 def build_router(cfg: EngineConfig):
+    if is_v4_strategy(cfg.strategy):
+        from tradecore.adaptive_rotation import build_adaptive_router
+
+        return build_adaptive_router(cfg)
     if str(cfg.strategy).lower() == "v3":
         from tradecore.rotation import build_dual_momentum_router
 

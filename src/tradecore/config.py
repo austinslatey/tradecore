@@ -51,6 +51,27 @@ class DualMomentumConfig(BaseModel):
     defensive: list[str] = Field(default_factory=lambda: ["IEF", "TLT", "GLD"])
 
 
+class AdaptiveConfig(BaseModel):
+    horizons: list[int] = Field(default_factory=lambda: [21, 63, 126, 252])
+    weights: list[float] = Field(default_factory=lambda: [12.0, 4.0, 2.0, 1.0])
+    vol_lookback: int = 63
+    top_k: int = 3
+    rebalance: str = "monthly"
+    cash_proxy: str = "SHY"
+    canaries: list[str] = Field(default_factory=lambda: ["SPY", "QQQ", "EFA", "EEM", "IEF"])
+    offensive: list[str] = Field(
+        default_factory=lambda: [
+            "SPY", "QQQ", "IWM", "XLK", "SMH", "XLF", "XLE", "XLY", "XLI", "XLV", "GLD", "EFA", "EEM",
+        ]
+    )
+    defensive: list[str] = Field(default_factory=lambda: ["SHY", "IEF", "TLT", "GLD"])
+    weighting: str = "equal"
+    vol_target: bool = False
+    target_vol: float = 0.155
+    max_leverage: float = 1.50
+    min_leverage: float = 0.25
+
+
 class RegimeConfig(BaseModel):
     benchmark: str = "SPY"
     sma_trend: int = 200
@@ -70,6 +91,7 @@ class SignalsConfig(BaseModel):
     mean_reversion: MeanReversionConfig = Field(default_factory=MeanReversionConfig)
     regime: RegimeConfig = Field(default_factory=RegimeConfig)
     dual_momentum: DualMomentumConfig = Field(default_factory=DualMomentumConfig)
+    adaptive: AdaptiveConfig = Field(default_factory=AdaptiveConfig)
 
 
 class RouterConfig(BaseModel):
@@ -92,6 +114,8 @@ class RiskConfig(BaseModel):
     atr_stop_mult: float = 3.0
     trail_atr_mult: float = 3.5
     use_stops: bool = True
+    allow_margin: bool = False
+    margin_spread: float = 0.015
     core_max_position_pct: float = 0.35
     max_positions: int = 8
     max_position_pct: float = 0.20
@@ -228,3 +252,11 @@ def resolve_path(path: str | Path) -> Path:
     if p.is_absolute():
         return p
     return (project_root() / p).resolve()
+
+
+def is_v4_strategy(strategy: str) -> bool:
+    return str(strategy).lower() in {"v4", "v4-vol"}
+
+
+def is_rotation_strategy(strategy: str) -> bool:
+    return str(strategy).lower() in {"v3", "v4", "v4-vol"}

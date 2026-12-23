@@ -1,0 +1,112 @@
+universe_file: config/universe_v4.yaml
+timeframe: 1d
+start_date: "2017-01-01"
+initial_cash: 100000.0
+strategy: v4
+
+data:
+  provider: yahoo
+  cache_dir: data/cache
+  auto_adjust: true
+
+signals:
+  modules:
+    - adaptive_momentum
+  adaptive:
+    horizons: [21, 63, 126, 252]
+    weights: [12, 4, 2, 1]
+    vol_lookback: 63
+    top_k: 3
+    rebalance: monthly
+    cash_proxy: SHY
+    canaries: [SPY, QQQ, EFA, EEM, IEF]
+    offensive:
+      - SPY
+      - QQQ
+      - IWM
+      - XLK
+      - SMH
+      - XLF
+      - XLE
+      - XLY
+      - XLI
+      - XLV
+      - GLD
+      - EFA
+      - EEM
+    defensive: [SHY, IEF, TLT, GLD]
+    weighting: equal
+    vol_target: false
+    target_vol: 0.155
+    max_leverage: 1.50
+    min_leverage: 0.25
+
+router:
+  max_candidates: 3
+  min_score: 0.0
+  exit_score: 0.0
+  hold_buffer: 0
+  min_hold_bars: 0
+  rebalance_band: 0.05
+  conflict: highest_score
+  core_symbols: []
+  core_floor_risk_on: 0.0
+  core_floor_choppy: 0.0
+  core_trend_sma: 200
+
+risk:
+  risk_per_trade: 0.015
+  atr_lookback: 14
+  atr_stop_mult: 3.0
+  trail_atr_mult: 3.5
+  use_stops: false
+  allow_margin: false
+  margin_spread: 0.015
+  max_positions: 4
+  max_position_pct: 1.00
+  core_max_position_pct: 1.00
+  max_gross_exposure: 1.00
+  daily_loss_halt: 0.05
+  max_drawdown_halt: 0.18
+  drawdown_cooldown_bars: 21
+  allow_shorts: false
+
+costs:
+  slippage_bps: 5.0
+  commission_per_share: 0.0
+  commission_bps: 0.5
+  min_commission: 0.0
+
+backtest:
+  execution: next_open
+  warmup_bars: 260
+  workers: 0
+
+walk_forward:
+  train_bars: 756
+  test_bars: 252
+  step_bars: 252
+  expanding: false
+  metric: sharpe
+
+sensitivity:
+  atr_stop_mult: [3.0]
+  risk_per_trade: [0.015]
+  breakout_lookback: [20]
+  slippage_bps: [0.0, 5.0, 10.0, 20.0]
+  top_k: [2, 3]
+  rebalance: [monthly, weekly]
+
+monte_carlo:
+  n_sims: 1000
+  seed: 42
+
+paper:
+  broker: alpaca
+  poll_seconds: 60
+  once: true
+
+dashboard:
+  host: 127.0.0.1
+  port: 8000
+  runs_dir: runs

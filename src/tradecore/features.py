@@ -27,11 +27,13 @@ class FeatureCache:
         horizons = sorted(
             set(
                 cfg.signals.momentum.horizons
+                + list(cfg.signals.adaptive.horizons)
                 + [
                     cfg.signals.momentum.rs_lookback,
                     cfg.signals.mean_reversion.pullback_lookback,
                     5,
                     20,
+                    21,
                     60,
                     63,
                     120,
@@ -53,7 +55,15 @@ class FeatureCache:
             }
         )
         atr_windows = sorted({cfg.risk.atr_lookback, cfg.signals.regime.atr_lookback, 14})
-        vol_windows = sorted({cfg.signals.regime.vol_lookback, cfg.signals.dual_momentum.vol_lookback, 20, 63})
+        vol_windows = sorted(
+            {
+                cfg.signals.regime.vol_lookback,
+                cfg.signals.dual_momentum.vol_lookback,
+                cfg.signals.adaptive.vol_lookback,
+                20,
+                63,
+            }
+        )
         for sym, df in bars.items():
             self.frames[sym] = self._compute(df, cfg, horizons, breakouts, sma_windows, atr_windows, vol_windows)
 

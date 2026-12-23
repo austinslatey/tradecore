@@ -19,7 +19,8 @@ import pandas as pd
 from tradecore.backtest.metrics import compute_metrics
 from tradecore.brokers.simulated import SimulatedBroker
 from tradecore.brokers.telemetry import ExecutionTelemetry
-from tradecore.config import EngineConfig
+from tradecore.config import EngineConfig, is_rotation_strategy, is_v4_strategy
+from tradecore.margin import annual_borrow_rate, borrowed_amount, daily_margin_cost
 from tradecore.data.base import align_panel
 from tradecore.features import FeatureCache, attach_features
 from tradecore.risk import RiskEngine, SizedOrder
@@ -76,7 +77,14 @@ class BacktestEngine:
             raise ValueError("Not enough bars in the requested backtest window")
 
         telemetry = ExecutionTelemetry()
-        broker = SimulatedBroker(cash=cfg.initial_cash, costs=cfg.costs, telemetry=telemetry, bars=panel)
+        broker = SimulatedBroker(
+            cash=cfg.initial_cash,
+            costs=cfg.costs,
+            telemetry=telemetry,
+            bars=panel,
+            allow_margin=cfg.risk.allow_margin,
+            max_gross=cfg.risk.max_gross_exposure,
+        )
         risk = RiskEngine(cfg.risk, initial_equity=cfg.initial_cash)
         # Precompute causal indicator matrices once for this universe and config.
         if use_feature_cache:
@@ -125,8 +133,9 @@ class BacktestEngine:
                         self._close_lot(open_lots, trades, sym, ts_dt, order.filled_avg_price, order.commission, "atr_stop")
                     _ = before
 
-            # 3) Mark to close, update risk state.
+            # 3) Mark to close, charge margin financing, update risk state.
             broker.set_marks(closes)
+            self._charge_margin(broker, panel, ts_dt)
             equity = broker.equity()
             risk.update_equity(ts_dt, equity)
             held_qty = {p.symbol: p.qty for p in broker.get_positions()}
@@ -141,7 +150,7 @@ class BacktestEngine:
             if i == len(trade_index) - 1:
                 continue
 
-            if str(cfg.strategy).lower() == "v3":
+            if is_rotation_strategy(cfg.strategy):
                 pending, pending_exits = self._v3_decision(
                     panel,
                     trade_index,
@@ -234,6 +243,7 @@ class BacktestEngine:
                 "initial_cash": cfg.initial_cash,
                 "slippage_bps": cfg.costs.slippage_bps,
                 "commission_bps": cfg.costs.commission_bps,
+                "margin_paid": broker.margin_paid,
             },
         )
         return BacktestResult(
@@ -263,7 +273,10 @@ class BacktestEngine:
         regime_rows: list,
     ) -> tuple[list[SizedOrder], set[str]]:
         cfg = self.config
-        rebalance = is_rebalance_session(trade_index, i, cfg.signals.dual_momentum.rebalance)
+        frequency = (
+            cfg.signals.adaptive.rebalance if is_v4_strategy(cfg.strategy) else cfg.signals.dual_momentum.rebalance
+        )
+        rebalance = is_rebalance_session(trade_index, i, frequency)
         halted = risk.state.halted
         if not rebalance and not halted:
             held = []
@@ -304,6 +317,26 @@ class BacktestEngine:
         target_syms = {s.symbol for s in sized}
         exits = {sym for sym, qty in held_qty.items() if qty > 0 and sym not in target_syms}
         return sized, exits
+
+    def _charge_margin(self, broker: SimulatedBroker, panel: dict[str, pd.DataFrame], ts_dt: datetime) -> None:
+        cfg = self.config
+        if not cfg.risk.allow_margin:
+            return
+        borrowed = borrowed_amount(broker.cash)
+        if borrowed <= 0:
+            return
+        cash_proxy = cfg.signals.adaptive.cash_proxy.upper()
+        shy = panel.get(cash_proxy)
+        if shy is None or shy.empty:
+            rate = float(cfg.risk.margin_spread)
+        else:
+            rate = annual_borrow_rate(
+                shy["close"],
+                ts_dt,
+                spread=cfg.risk.margin_spread,
+                lookback=cfg.signals.adaptive.vol_lookback,
+            )
+        broker.charge_financing(daily_margin_cost(borrowed, rate))
 
     def _rebalance(
         self,

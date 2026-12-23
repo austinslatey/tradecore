@@ -34,16 +34,21 @@ class SimulatedBroker(BrokerInterface):
         costs: Optional[CostsConfig] = None,
         telemetry: Optional[ExecutionTelemetry] = None,
         bars: Optional[dict[str, pd.DataFrame]] = None,
+        allow_margin: bool = False,
+        max_gross: float = 1.0,
     ):
         self.cash = float(cash)
         self.costs = costs or CostsConfig()
         self.telemetry = telemetry or ExecutionTelemetry()
         self.bars = bars or {}
+        self.allow_margin = bool(allow_margin)
+        self.max_gross = float(max_gross)
         self.positions: dict[str, Position] = {}
         self.orders: dict[str, Order] = {}
         self.fills: list[Fill] = []
         self._marks: dict[str, float] = {}
         self._now: datetime = datetime.utcnow()
+        self.margin_paid = 0.0
 
     def set_clock(self, ts: datetime) -> None:
         self._now = ts
@@ -65,7 +70,21 @@ class SimulatedBroker(BrokerInterface):
 
     def get_account(self) -> AccountInfo:
         eq = self.equity()
-        return AccountInfo(equity=eq, cash=self.cash, buying_power=self.cash, paper=True)
+        if self.allow_margin:
+            mv = eq - self.cash
+            buying_power = max(eq * self.max_gross - mv, 0.0)
+        else:
+            buying_power = max(self.cash, 0.0)
+        return AccountInfo(equity=eq, cash=self.cash, buying_power=buying_power, paper=True)
+
+    def charge_financing(self, amount: float) -> float:
+        """Debit overnight margin interest. Amount is in account currency."""
+        debit = float(max(amount, 0.0))
+        if debit <= 0:
+            return 0.0
+        self.cash -= debit
+        self.margin_paid += debit
+        return debit
 
     def get_positions(self) -> list[Position]:
         return [p for p in self.positions.values() if abs(p.qty) > 1e-12]
@@ -173,14 +192,12 @@ class SimulatedBroker(BrokerInterface):
         commission = self._commission(qty, price)
         signed = qty if order.side == Side.BUY else -qty
         cost = signed * price + commission
-        if order.side == Side.BUY and cost > self.cash + 1e-8:
-            # Scale down to available cash.
-            affordable = max(self.cash - commission, 0.0) / price if price else 0.0
-            if affordable <= 1e-8:
+        if order.side == Side.BUY:
+            qty = self._affordable_buy_qty(qty, price)
+            if qty <= 1e-8:
                 order.status = OrderStatus.REJECTED
                 self.telemetry.record_reject(order, "insufficient_cash")
                 return
-            qty = affordable
             signed = qty
             commission = self._commission(qty, price)
             cost = signed * price + commission
@@ -241,3 +258,32 @@ class SimulatedBroker(BrokerInterface):
         )
         self.fills.append(fill)
         self.telemetry.record_fill(fill)
+
+    def _affordable_buy_qty(self, qty: float, price: float) -> float:
+        if price <= 0 or qty <= 0:
+            return 0.0
+        commission = self._commission(qty, price)
+        cost = qty * price + commission
+        if not self.allow_margin:
+            if cost <= self.cash + 1e-8:
+                return float(qty)
+            # Scale down to available cash. Commission is recomputed after the scale.
+            affordable = max(self.cash, 0.0) / price
+            if affordable <= 1e-8:
+                return 0.0
+            # Leave room for commission on the scaled quantity.
+            for _ in range(3):
+                fee = self._commission(affordable, price)
+                affordable = max(self.cash - fee, 0.0) / price
+            return float(max(affordable, 0.0))
+
+        equity = self.equity()
+        if equity <= 0:
+            return 0.0
+        mv = equity - self.cash
+        fee_rate = self.costs.commission_per_share + price * (self.costs.commission_bps / 10_000.0)
+        # Post-trade gross must stay within max_gross of equity after commission.
+        room = equity * self.max_gross - mv
+        denom = price + fee_rate * self.max_gross
+        max_qty = room / denom if denom > 0 else 0.0
+        return float(max(min(qty, max_qty), 0.0))

@@ -9,7 +9,7 @@ import pandas as pd
 
 from tradecore.backtest.parallel import default_workers, make_job, map_backtests
 from tradecore.backtest.walkforward import _apply_params
-from tradecore.config import EngineConfig
+from tradecore.config import EngineConfig, is_v4_strategy
 
 
 def parameter_sweep(
@@ -19,7 +19,7 @@ def parameter_sweep(
 ) -> list[dict[str, Any]]:
     jobs = []
     order = []
-    if str(cfg.strategy).lower() == "v3":
+    if str(cfg.strategy).lower() == "v3" or is_v4_strategy(cfg.strategy):
         combos = [{"top_k": k, "rebalance": freq} for k in cfg.sensitivity.top_k for freq in cfg.sensitivity.rebalance]
     else:
         combos = []

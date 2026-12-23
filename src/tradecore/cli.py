@@ -63,8 +63,14 @@ def _print_metrics(title: str, metrics: dict) -> None:
 def _strategy_config(strategy: str | None, config: str | None) -> str | None:
     if config:
         return config
-    if strategy and strategy.lower() == "v3":
-        return "config/v3.yaml"
+    if strategy:
+        key = strategy.lower()
+        if key == "v3":
+            return "config/v3.yaml"
+        if key == "v4":
+            return "config/v4.yaml"
+        if key == "v4-vol":
+            return "config/v4_vol.yaml"
     return config
 
 
@@ -76,6 +82,8 @@ def _universe_arg(value: str | None) -> str | None:
         return "config/universe_etf.yaml"
     if value.lower() in {"v3", "universe_v3", "dual_momentum"}:
         return "config/universe_v3.yaml"
+    if value.lower() in {"v4", "universe_v4", "adaptive"}:
+        return "config/universe_v4.yaml"
     return value
 
 
@@ -227,7 +235,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Universe YAML path, or 'etf' / 'v3' for the built-in universes",
     )
-    p.add_argument("--strategy", default=None, choices=["v1", "v2", "v3"], help="Strategy preset. v3 loads config/v3.yaml")
+    p.add_argument(
+        "--strategy",
+        default=None,
+        choices=["v1", "v2", "v3", "v4", "v4-vol"],
+        help="Strategy preset. v3 loads config/v3.yaml; v4 loads config/v4.yaml; v4-vol loads config/v4_vol.yaml",
+    )
     sub = p.add_subparsers(dest="command", required=True)
 
     universe_help = "Universe YAML path, or 'etf' / 'v3' for the built-in universes"
@@ -238,7 +251,7 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--slippage-bps", type=float, default=None)
     b.add_argument("--name", default="latest")
     b.add_argument("--universe", default=None, help=universe_help)
-    b.add_argument("--strategy", default=argparse.SUPPRESS, choices=["v1", "v2", "v3"])
+    b.add_argument("--strategy", default=argparse.SUPPRESS, choices=["v1", "v2", "v3", "v4", "v4-vol"])
     b.set_defaults(func=cmd_backtest)
 
     s = sub.add_parser("stress-test", help="Walk-forward, cost, sensitivity, and Monte Carlo tests")
@@ -248,14 +261,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--universe", default=None, help=universe_help)
     s.add_argument("--report-stem", default="latest_stress_test", help="Report filename stem under reports/")
     s.add_argument("--workers", type=int, default=None, help="Process workers for sweeps (default: all CPUs)")
-    s.add_argument("--strategy", default=argparse.SUPPRESS, choices=["v1", "v2", "v3"])
+    s.add_argument("--strategy", default=argparse.SUPPRESS, choices=["v1", "v2", "v3", "v4", "v4-vol"])
     s.set_defaults(func=cmd_stress)
 
     pr = sub.add_parser("paper-run", help="Run one paper/dry-run rebalance cycle")
     pr.add_argument("--dry-run", action="store_true", help="Force SimulatedBroker even if Alpaca keys exist")
     pr.add_argument("--loop", action="store_true", help="Keep polling (default is a single cycle)")
     pr.add_argument("--universe", default=None, help=universe_help)
-    pr.add_argument("--strategy", default=argparse.SUPPRESS, choices=["v1", "v2", "v3"])
+    pr.add_argument("--strategy", default=argparse.SUPPRESS, choices=["v1", "v2", "v3", "v4", "v4-vol"])
     pr.set_defaults(func=cmd_paper)
 
     d = sub.add_parser("dashboard", help="Serve the local results dashboard")

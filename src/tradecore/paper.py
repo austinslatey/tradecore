@@ -16,7 +16,7 @@ from tradecore.brokers.alpaca import AlpacaBroker
 from tradecore.brokers.base import BrokerInterface
 from tradecore.brokers.simulated import SimulatedBroker
 from tradecore.brokers.telemetry import ExecutionTelemetry
-from tradecore.config import EngineConfig, resolve_path
+from tradecore.config import EngineConfig, is_rotation_strategy, is_v4_strategy, resolve_path
 from tradecore.data.yahoo import YahooDataProvider
 from tradecore.features import FeatureCache, attach_features
 from tradecore.risk import RiskEngine
@@ -32,7 +32,14 @@ def _select_broker(cfg: EngineConfig, bars: dict[str, pd.DataFrame], telemetry: 
     secret = os.getenv("ALPACA_SECRET_KEY", "")
     if want == "alpaca" and key and secret:
         return AlpacaBroker(telemetry=telemetry, paper=True)
-    broker = SimulatedBroker(cash=cfg.initial_cash, costs=cfg.costs, telemetry=telemetry, bars=bars)
+    broker = SimulatedBroker(
+        cash=cfg.initial_cash,
+        costs=cfg.costs,
+        telemetry=telemetry,
+        bars=bars,
+        allow_margin=cfg.risk.allow_margin,
+        max_gross=cfg.risk.max_gross_exposure,
+    )
     last_marks = {s: float(df["close"].iloc[-1]) for s, df in bars.items() if not df.empty}
     broker.set_marks(last_marks)
     return broker
@@ -51,7 +58,14 @@ def run_paper_once(cfg: EngineConfig, dry_run: bool = False) -> dict[str, Any]:
     broker = _select_broker(cfg, bars, telemetry)
     if dry_run and not isinstance(broker, SimulatedBroker):
         # Dry-run never submits to Alpaca even if keys are present.
-        broker = SimulatedBroker(cash=cfg.initial_cash, costs=cfg.costs, telemetry=telemetry, bars=bars)
+        broker = SimulatedBroker(
+            cash=cfg.initial_cash,
+            costs=cfg.costs,
+            telemetry=telemetry,
+            bars=bars,
+            allow_margin=cfg.risk.allow_margin,
+            max_gross=cfg.risk.max_gross_exposure,
+        )
         broker.set_marks({s: float(df["close"].iloc[-1]) for s, df in bars.items()})
 
     modules = build_modules(cfg)
@@ -69,18 +83,19 @@ def run_paper_once(cfg: EngineConfig, dry_run: bool = False) -> dict[str, Any]:
     if cfg.risk.use_stops:
         risk.update_trailing_stops(bars, asof, held, prices)
 
-    v3 = str(cfg.strategy).lower() == "v3"
+    rotation = is_rotation_strategy(cfg.strategy)
+    frequency = cfg.signals.adaptive.rebalance if is_v4_strategy(cfg.strategy) else cfg.signals.dual_momentum.rebalance
     calendar = bars[cfg.universe.benchmark].index
     hold_v3 = (
-        v3
+        rotation
         and bool(held)
         and not risk.state.halted
-        and not latest_bar_is_rebalance(calendar, cfg.signals.dual_momentum.rebalance)
+        and not latest_bar_is_rebalance(calendar, frequency)
     )
     if hold_v3:
         sized = []
         targets = []
-    elif v3 and risk.state.halted and hasattr(router, "defensive_target"):
+    elif rotation and risk.state.halted and hasattr(router, "defensive_target"):
         targets = router.defensive_target(bars, asof)
         sized = risk.size_targets(targets, account.equity, prices, current_positions=held)
     else:

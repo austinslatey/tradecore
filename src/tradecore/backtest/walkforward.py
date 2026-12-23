@@ -9,7 +9,7 @@ import pandas as pd
 
 from tradecore.backtest.metrics import compute_metrics
 from tradecore.backtest.parallel import default_workers, make_job, map_backtests
-from tradecore.config import EngineConfig
+from tradecore.config import EngineConfig, is_v4_strategy
 
 
 PARAM_GRID = [
@@ -36,10 +36,16 @@ def _apply_params(cfg: EngineConfig, params: dict[str, Any]) -> EngineConfig:
     if "slippage_bps" in params:
         out.costs.slippage_bps = float(params["slippage_bps"])
     if "top_k" in params:
-        out.signals.dual_momentum.top_k = int(params["top_k"])
+        if is_v4_strategy(out.strategy):
+            out.signals.adaptive.top_k = int(params["top_k"])
+        else:
+            out.signals.dual_momentum.top_k = int(params["top_k"])
         out.router.max_candidates = int(params["top_k"])
     if "rebalance" in params:
-        out.signals.dual_momentum.rebalance = str(params["rebalance"])
+        if is_v4_strategy(out.strategy):
+            out.signals.adaptive.rebalance = str(params["rebalance"])
+        else:
+            out.signals.dual_momentum.rebalance = str(params["rebalance"])
     return out
 
 
@@ -50,8 +56,17 @@ V3_PARAM_GRID = [
     {"top_k": 4, "rebalance": "weekly"},
 ]
 
+V4_PARAM_GRID = [
+    {"top_k": 2, "rebalance": "monthly"},
+    {"top_k": 3, "rebalance": "monthly"},
+    {"top_k": 2, "rebalance": "weekly"},
+    {"top_k": 3, "rebalance": "weekly"},
+]
+
 
 def param_grid_for(cfg: EngineConfig) -> list[dict[str, Any]]:
+    if is_v4_strategy(cfg.strategy):
+        return V4_PARAM_GRID
     if str(cfg.strategy).lower() == "v3":
         return V3_PARAM_GRID
     return PARAM_GRID

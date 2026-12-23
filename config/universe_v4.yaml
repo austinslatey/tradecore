@@ -1,0 +1,20 @@
+# Survivorship-bias-free v4 universe. Offensive slots exclude slow defensive
+# sectors. Every fund was listed and liquid before the 2017 history start.
+benchmark: SPY
+symbols:
+  - SPY
+  - QQQ
+  - IWM
+  - XLK
+  - SMH
+  - XLF
+  - XLE
+  - XLY
+  - XLI
+  - XLV
+  - GLD
+  - EFA
+  - EEM
+  - SHY
+  - IEF
+  - TLT

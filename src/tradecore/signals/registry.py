@@ -6,6 +6,7 @@ from typing import Callable
 
 from tradecore.config import EngineConfig
 from tradecore.signals.base import SignalModule
+from tradecore.signals.adaptive import AdaptiveMomentumModule
 from tradecore.signals.dual_momentum import DualMomentumModule
 from tradecore.signals.mean_reversion import MeanReversionModule
 from tradecore.signals.momentum import MomentumBreakoutModule
@@ -37,10 +38,15 @@ def _dual_momentum_factory(cfg: EngineConfig) -> SignalModule:
     return DualMomentumModule(cfg.signals.dual_momentum)
 
 
+def _adaptive_momentum_factory(cfg: EngineConfig) -> SignalModule:
+    return AdaptiveMomentumModule(cfg.signals.adaptive)
+
+
 register_module("momentum", _momentum_factory)
 register_module("mean_reversion", _mean_reversion_factory)
 register_module("regime", _regime_factory)
 register_module("dual_momentum", _dual_momentum_factory)
+register_module("adaptive_momentum", _adaptive_momentum_factory)
 
 
 def available_modules() -> list[str]:
